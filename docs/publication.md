@@ -38,6 +38,8 @@ gitleaks git --redact --no-banner --log-opts=--all .
 
 Also run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md). Gitleaks uses the checked-in configuration;
 exceptions match specific public verification-vector fields and literal examples, not whole files.
+`.gitleaksignore` also names the two historical commits of the old Spot TLS key, by fingerprint; the
+key committed anywhere else is still reported, and the entries can go once a cleanup removes them.
 
 ## GitHub setup
 

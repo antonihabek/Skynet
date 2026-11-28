@@ -153,6 +153,8 @@ struct Controller {
     shared: Shared,
     stop: Arc<AtomicBool>,
     servers: Vec<JoinHandle<()>>,
+    /// The dashboard, secondary-interface and RTDE ports it listens on: the ones asked for, or the system's choice for a 0.
+    ports: (u16, u16, u16),
 }
 
 impl Controller {
@@ -160,11 +162,13 @@ impl Controller {
         Controller::start_on(script, (29999, 30002, 30004))
     }
 
-    /// A controller whose dashboard, secondary interface and RTDE listen on these ports, for the configuration that moves them.
+    /// A controller whose dashboard, secondary interface and RTDE listen on these ports (0: one the system picks), for the
+    /// configuration that moves them.
     fn start_on(script: Script, ports: (u16, u16, u16)) -> Controller {
         let shared: Shared = Arc::new(Mutex::new(script));
         let stop = Arc::new(AtomicBool::new(false));
         let mut servers = Vec::new();
+        let mut bound = Vec::new();
         for (port, kind) in [
             (ports.0, Kind::Dashboard),
             (ports.1, Kind::Program),
@@ -179,6 +183,12 @@ impl Controller {
             listener
                 .set_nonblocking(true)
                 .expect("a non-blocking listener");
+            bound.push(
+                listener
+                    .local_addr()
+                    .expect("a bound listener's address")
+                    .port(),
+            );
             let shared = shared.clone();
             let stop = stop.clone();
             servers.push(thread::spawn(move || serve(listener, kind, shared, stop)));
@@ -187,6 +197,7 @@ impl Controller {
             shared,
             stop,
             servers,
+            ports: (bound[0], bound[1], bound[2]),
         }
     }
 
@@ -1427,10 +1438,21 @@ fn a_description_needs_room_for_its_terminator_and_after_close_is_empty() {
 #[test]
 fn ports_move_where_the_driver_connects_for_a_controller_behind_a_forward_or_a_relay() {
     let _one = one_at_a_time();
-    let controller = Controller::start_on(Script::new(), (41999, 41002, 41004));
-    let config = Config::parse(
-        r#"{"host": "127.0.0.1", "model": "UR5e", "ports": {"dashboard": 41999, "script": 41002, "rtde": 41004}}"#,
-    )
+    // Ports the system picks, not fixed ones: 41999, 41002 and 41004 were inside Linux's ephemeral range (32768-60999), where an
+    // earlier test's client socket, still open, could hold one as its own end, and the listener then could not bind (CI, 2026-11-28).
+    // A port the system picks is in that range too, so it is never one of the defaults, 29999, 30002 and 30004, below it.
+    let controller = Controller::start_on(Script::new(), (0, 0, 0));
+    let (dashboard, script, rtde) = controller.ports;
+    assert!(
+        ![dashboard, script, rtde]
+            .iter()
+            .any(|port| [29999, 30002, 30004].contains(port)),
+        "the moved ports are not the defaults: {:?}",
+        controller.ports
+    );
+    let config = Config::parse(&format!(
+        r#"{{"host": "127.0.0.1", "model": "UR5e", "ports": {{"dashboard": {dashboard}, "script": {script}, "rtde": {rtde}}}}}"#
+    ))
     .expect("a configuration");
     let connection = Connection::open(&config, &quietly).unwrap_or_else(|error| {
         panic!(

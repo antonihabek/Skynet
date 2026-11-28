@@ -98,7 +98,9 @@ count() { grep -c "$2" "$OUT.$1.$3.log" 2>/dev/null || true; }
 
 # Exact, not at-least: a stop that reached a drive twice or a session closed without its disable is
 # as wrong as one that never arrived, and a count that drifts is a driver that changed. The figures
-# are each run's own — a session's close is one disable-voltage and a stop is one quick stop.
+# are each run's own — a session's close is one disable-voltage and a stop is one quick stop. An SCTS
+# run asks for two stops in its first session: the one it times, and one after releasing it, so the
+# session closes stopped and the second session can be asked whether the stop outlived it (F76).
 report() { # phase quick-stops disable-voltages
   phase=$1
   expected_stops=$2
@@ -151,7 +153,7 @@ SKYNET_PYTHON=python3 SKYNET_PYTHON_DRIVER=skynet_canopen \
   "$SKYNET" driver check "$REPO/drivers/python-host/libskynet_python_host.so" \
   --config "{$JOINTS,\"interface\":\"vcan0\"}" > "$OUT.scts-python.txt" 2>&1 || status=1
 grep -E "passed|FAIL|guest|no tier" "$OUT.scts-python.txt" | sed 's/\x1b\[[0-9;]*m//g' | head -20
-report scts-python 1 2 || status=1
+report scts-python 2 2 || status=1
 stop_slaves
 
 echo "== the sim half of SCTS, Rust port"
@@ -159,7 +161,7 @@ start_slaves scts-rust
 "$SKYNET" driver check "$RUST_SO" \
   --config "{$JOINTS,\"interface\":\"vcan0\"}" > "$OUT.scts-rust.txt" 2>&1 || status=1
 grep -E "passed|FAIL|guest|no tier" "$OUT.scts-rust.txt" | sed 's/\x1b\[[0-9;]*m//g' | head -20
-report scts-rust 1 2 || status=1
+report scts-rust 2 2 || status=1
 stop_slaves
 
 exit $status

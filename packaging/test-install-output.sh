@@ -118,14 +118,14 @@ if ! date +%s%3N 2>/dev/null | grep -q '^[0-9][0-9]*$'; then
 else
   get() { awk "/^$1\\(\\) \\{/,/^\\}\$/" "$INSTALL"; }
   one() { grep -m1 "^$1() " "$INSTALL" || true; }
-  EMIT="$(get emit)"; OKF="$(get ok)"; RUNF="$(get run)"; ONEXIT="$(get on_exit)"
+  EMIT="$(get emit)"; OKF="$(get ok)"; RUNF="$(get run)"; ONEXIT="$(get on_exit)"; MONO="$(get mono_ms)"
   DIE="$(one die)"; NOTE="$(one note)"; WARN="$(one warn)"
-  if [ -z "$EMIT" ] || [ -z "$OKF" ] || [ -z "$RUNF" ] || [ -z "$ONEXIT" ] \
+  if [ -z "$EMIT" ] || [ -z "$OKF" ] || [ -z "$RUNF" ] || [ -z "$ONEXIT" ] || [ -z "$MONO" ] \
      || [ -z "$DIE" ] || [ -z "$NOTE" ] || [ -z "$WARN" ]; then
     fail "could not extract the output functions from install.sh (it drifted)"
   else
-    eval "$EMIT"; eval "$OKF"; eval "$RUNF"; eval "$ONEXIT"; eval "$DIE"; eval "$NOTE"; eval "$WARN"
-    STEP=0; LAST_MS="$(date +%s%3N)"; DIED="no"; LOGGING="no"; LOG_FILE=""
+    eval "$EMIT"; eval "$OKF"; eval "$RUNF"; eval "$ONEXIT"; eval "$MONO"; eval "$DIE"; eval "$NOTE"; eval "$WARN"
+    STEP=0; LAST_MS="$(mono_ms)"; DIED="no"; LOGGING="no"; LOG_FILE=""
     R=""; G=""; Y=""; D=""; B=""; Z=""
 
     # Numbering counts within the run; timing is milliseconds.
@@ -135,6 +135,25 @@ else
       pass "ok() numbers from 1 and times in ms"
     else
       fail "ok() shape: $err"
+    fi
+
+    # A wall clock set back between two steps still gives the shape: here `date` runs five seconds
+    # backwards on every call, and a step timed on it came out `(+-5000ms)`, which leg A2's grep, and
+    # the wizard's, does not read as a step (a runner's time sync did this to leg A2, 2026-11-28).
+    if [ ! -r /proc/uptime ]; then
+      skip "a wall clock set back mid-run: no /proc/uptime here (this check runs in CI)"
+    else
+      echo 2000000000000 > "$T/clock"
+      err="$({
+        date() { local n; n="$(cat "$T/clock")"; echo $((n - 5000)) > "$T/clock"; echo "$n"; }
+        STEP=0; LAST_MS="$(mono_ms)"; ok "before"; ok "after"
+      } 2>&1)"
+      if printf '%s' "$err" | grep -q '^  ✓ \[1\] (+[0-9][0-9]*ms) before$' \
+         && printf '%s' "$err" | grep -q '^  ✓ \[2\] (+[0-9][0-9]*ms) after$'; then
+        pass "a wall clock set back mid-run still gives numbered, timed steps"
+      else
+        fail "a wall clock set back mid-run broke the step shape: $err"
+      fi
     fi
 
     # Color on the terminal, none in the file — with sentinel escapes, so no pty is needed.
