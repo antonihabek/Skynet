@@ -1,0 +1,12 @@
+# Findings gitleaks reports that are known and accepted, one fingerprint (commit:path:rule:line) each.
+# A fingerprint names one finding in one commit: the same file in any other commit, or any other
+# secret anywhere, is still reported. See docs/publication.md.
+#
+# The Spot substrate's old TLS test key: a throwaway key for a `localhost` certificate signed by
+# `skynet-spot-fake-ca`, committed in 8756b8d and again in 38c7728, and deleted in 119f626 when
+# `drivers/spot/skynet_spot/testcerts.py` began making a fresh one on each machine (and deleting the
+# authority's key once it has signed). Nothing in the tree trusts that authority or reads that key.
+# The repository is public and both commits are in its history, so the key is already disclosed;
+# the remedy that would remove it, a history rewrite, is the owner's decision (docs/publication.md).
+8756b8de08b074d703f7ca3124160deebc7e2360:drivers/spot/certs/server-key.pem:private-key:1
+38c77284905498311f225bafce75b085878190b7:drivers/spot/certs/server-key.pem:private-key:1
