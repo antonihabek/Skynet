@@ -46,7 +46,8 @@
  *    driver is never called one.
  * 8. A substrate row whose command does not reach make as it is written: the workflow's run step is
  *    run under bash for every row at both versions, as GitHub pastes the matrix into it, and make must
- *    be given the row's own words and one `NAME=value` per assignment its `latest` writes. Needs bash.
+ *    be given the row's own words and one `NAME=value` per assignment its `latest` writes; then every
+ *    command `make -n` says it would run for those words must parse in the Makefile's shell. Needs bash and make.
  *
  *   node tools/check-release-stages.mjs
  */
@@ -357,7 +358,37 @@ function checkSubstrateCommands(text) {
       const sameAssignments = rest.length === wanted.length && wanted.every(({ name, value }, index) => (value === null ? rest[index].startsWith(`${name}=`) : rest[index] === `${name}=${value}`))
       if (!sameCommand || !sameAssignments) {
         fail(`${WORKFLOW}: ${row.substrate} (${version}) gives make ${JSON.stringify(given)}; the row writes \`${row.run}\`${version === 'pinned' ? '' : ` with ${wanted.map(({ name, value }) => `${name}=${value ?? '...'}`).join(', ') || 'nothing'}`}. Its quotes are not reaching the shell as quotes.`)
+        continue
       }
+      checkRecipes(`${row.substrate} (${version})`, given)
+    }
+  }
+}
+
+/** What make would run for those arguments (`make -n`, which runs nothing but recursive makes, themselves
+ * dry), each command parsed by the shell make hands it to. A Makefile's own quoting is the second way a row
+ * fails before it measures anything: `$(if ...)` splits on the comma in `lerobot[feetech,dynamixel]`, and the
+ * shell was given half a quoted package name, at both versions, every night. */
+function checkRecipes(where, args) {
+  const dir = /^-C$/.test(args[0]) ? args[1] : '.'
+  const shell = /^SHELL\s*:?=\s*(\S+)/m.exec(existsSync(join(ROOT, dir, 'Makefile')) ? read(join(dir, 'Makefile')) : '')?.[1] ?? 'sh'
+  const dry = spawnSync('make', ['-n', ...args], { cwd: ROOT, encoding: 'utf8', timeout: 60_000 })
+  if (dry.error || dry.status !== 0) {
+    fail(`${WORKFLOW}: ${where}: \`make -n ${args.join(' ')}\` did not run (${dry.error?.message ?? dry.stderr.trim().split('\n').pop()}), so what it would run is unread. Not run is not passed.`)
+    return
+  }
+  const commands = []
+  let partial = ''
+  for (const line of dry.stdout.split('\n')) {
+    partial += `${line}\n`
+    if (line.endsWith('\\')) continue
+    if (partial.trim() !== '' && !/^make(\[\d+\])?: /.test(partial)) commands.push(partial)
+    partial = ''
+  }
+  for (const command of commands) {
+    const parsed = spawnSync(shell, ['-n', '-c', command], { encoding: 'utf8' })
+    if (parsed.error || parsed.status !== 0) {
+      fail(`${WORKFLOW}: ${where}: make would hand ${shell} \`${command.trim().slice(0, 160)}\`, which it cannot read (${parsed.error?.message ?? parsed.stderr.trim()}). The row fails here, before it measures anything.`)
     }
   }
 }
