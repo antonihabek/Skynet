@@ -1344,10 +1344,13 @@ jobs:
       # `tier_profile_to_json` said it was "rendered for a surface that has to explain it" and there
       # is no such surface, and it was nearly deleted on the strength of that sentence. A comment
       # asserting a caller is the same defect as a figure asserting a measurement, which is what
-      # `scale-report.mjs` above is for; this is that check for a claim about callers.
+      # `scale-report.mjs` above is for; this is that check for a claim about callers. The self-test
+      # is which `cfg` gates it reads as test context, shown on items whose answer is known.
       - name: Every pub fn is reached by something that is not a test, and none claims a caller it lacks
         if: ${{ !cancelled() }}
-        run: node tools/check-production-callers.mjs
+        run: |
+          node tools/check-production-callers.mjs
+          node tools/check-production-callers.mjs --selftest
 
       # The release profile unwinds, because §64's crash reports only exist when a panic unwinds
       # to the hook. Under `abort` the message reached the journal and nothing else, and every

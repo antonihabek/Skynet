@@ -30,9 +30,10 @@
  *
  * It is a parser, not a compiler, and the honest limits are these:
  *
- * * **Test context** is `#[cfg(test)]` and `#[test]` items, brace-matched over text with comments
- *   and string literals removed. A test helper defined inside `#[cfg(test)]` is not reported,
- *   because it is not production surface.
+ * * **Test context** is `#[cfg(test)]` and `#[test]` items, and `#[cfg(all(test, ...))]` ones
+ *   (`TEST_ONLY_CFG`; `node tools/check-production-callers.mjs --selftest` shows which gates it
+ *   takes), brace-matched over text with comments and string literals removed. A test helper
+ *   defined inside `#[cfg(test)]` is not reported, because it is not production surface.
  * * **A use is any mention of the name** in production text outside its own declaration — not a
  *   resolved call. That is deliberately lenient: it under-reports rather than crying wolf, and a
  *   check people switch off finds nothing at all.
@@ -339,6 +340,21 @@ function strip(src) {
 }
 
 /**
+ * A `cfg` predicate that is true only in a test build: `test` itself, or an `all(...)` with `test`
+ * as one of its own terms — `all(test, unix)` is compiled into no binary a robot runs, which is what
+ * makes it test context.
+ *
+ * `test` must be a term of the `all` and not inside one: `all(unix, not(test))` is production and
+ * `all(unix, any(test, feature = "x"))` ships with the feature on, so a parenthesised term is
+ * stepped over whole and never searched. Missing one of these is the direction that hides a defect —
+ * a test's calls counted as production callers — so the narrower reading is the one taken.
+ */
+const TEST_ONLY_CFG = String.raw`cfg\s*\(\s*(?:test|all\s*\((?:(?:[^()]|\([^()]*\))*,)?\s*test\s*(?:,(?:[^()]|\([^()]*\))*)?\))\s*\)`
+
+/** `#[cfg(test)] mod name;`, under any gate `TEST_ONLY_CFG` takes for test context. */
+const TEST_MODULE = String.raw`#\[\s*${TEST_ONLY_CFG}\s*\]\s*(?:pub\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;`
+
+/**
  * Byte ranges that are test context.
  *
  * An attribute is found, then the item it introduces is brace-matched from its first `{`. An
@@ -347,7 +363,7 @@ function strip(src) {
  */
 function testRanges(code) {
   const ranges = []
-  const attr = /#\[\s*(cfg\s*\(\s*test\s*\)|test|cfg_attr\s*\(\s*test)/g
+  const attr = new RegExp(String.raw`#\[\s*(${TEST_ONLY_CFG}|test|cfg_attr\s*\(\s*test)`, 'g')
   let m
   while ((m = attr.exec(code)) !== null) {
     let i = code.indexOf('{', m.index)
@@ -397,6 +413,60 @@ function rustFiles(dir, acc = []) {
   return acc
 }
 
+/**
+ * `--selftest`: which gates the parser takes for test context, shown on items whose answer is known.
+ *
+ * Until 2026-11-28 only `cfg(test)` was, and `#[cfg(all(test, unix))]` — what a test whose fixture
+ * is a POSIX path wears so the Windows job still builds — was read as production. That failed this
+ * check on two test helpers in `skynetd-io/src/blackbox.rs`, and, the other way round, counted every
+ * call in `skynet-policy-host/src/remote_tests.rs` as a production caller.
+ */
+function selftest() {
+  const cases = [
+    ['#[cfg(test)] fn f() {}', true],
+    ['#[cfg(all(test, unix))] fn f() {}', true],
+    ['#[cfg(all(unix, test))] fn f() {}', true],
+    ['#[cfg(all(test, target_os = "linux"))] fn f() {}', true],
+    ['#[cfg(all(feature = "x", not(windows), test))] fn f() {}', true],
+    ['#[test] fn f() {}', true],
+    ['#[cfg(not(test))] fn f() {}', false],
+    ['#[cfg(all(unix, not(test)))] fn f() {}', false],
+    ['#[cfg(any(test, feature = "x"))] fn f() {}', false],
+    ['#[cfg(all(unix, any(test, feature = "x")))] fn f() {}', false],
+    ['#[cfg(unix)] fn f() {}', false],
+  ]
+  let failures = 0
+  for (const [source, isTest] of cases) {
+    const code = strip(source)
+    const body = code.indexOf('{')
+    const got = inRanges(body, testRanges(code))
+    if (got !== isTest) {
+      failures++
+      console.error(`selftest: \`${source}\` read as ${got ? 'test' : 'production'} context`)
+    }
+  }
+  const modCases = [
+    ['#[cfg(test)] mod tests;', true],
+    ['#[cfg(all(test, unix))]\nmod remote_tests;', true],
+    ['#[cfg(not(test))] mod live;', false],
+    ['#[cfg(any(test, feature = "x"))] mod shared;', false],
+  ]
+  for (const [source, isTest] of modCases) {
+    const re = new RegExp(TEST_MODULE)
+    const got = re.test(strip(source))
+    if (got !== isTest) {
+      failures++
+      console.error(`selftest: \`${source}\` read as a ${got ? 'test' : 'production'} module`)
+    }
+  }
+  const total = cases.length + modCases.length
+  if (failures) console.error(`selftest: ${failures} of ${total} gate(s) misread.`)
+  else console.log(`selftest: all ${total} gates read as the compiler reads them.`)
+  return failures ? 1 : 0
+}
+
+if (process.argv.includes('--selftest')) process.exit(selftest())
+
 const cratesDir = join(ROOT, 'crates')
 const files = rustFiles(cratesDir)
 
@@ -411,7 +481,7 @@ const files = rustFiles(cratesDir)
 const testModuleFiles = new Set()
 for (const file of files) {
   const code = strip(readFileSync(file, 'utf8'))
-  const re = /#\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/g
+  const re = new RegExp(TEST_MODULE, 'g')
   let m
   while ((m = re.exec(code)) !== null) {
     const dir = dirname(file)
