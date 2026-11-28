@@ -200,12 +200,42 @@ do_up() {
     --root "$ROOT" >&2
 
   step "Starting"
-  # §33.1's order, and systemd holds it: skynetk before skynetd, neither requiring the other.
-  systemctl start "${UNITS[@]}"
+  # §33.1's order: skynetk before skynetd, neither requiring the other. systemd holds it only as far
+  # as `exec` — see `wait_for_loop` — so the loop is started on its own and the supervisor after it.
+  systemctl start skynetk.service
+  wait_for_loop
+  systemctl start skynetd.service
   wait_for_robot
   ok "skynetk and skynetd are running"
 
   do_smoke
+}
+
+# Wait until the control loop holds the black box, or has stopped trying.
+#
+# `Before=` orders the two units' `exec` (skynetk is `Type=exec`), not their recorders. skynetk loads
+# its driver and runs its self-test before it opens the ring, and a supervisor started in that
+# window takes the lock first. This body has no commanding package, so the supervisor sizes the
+# recording for events only (§26.3's table) and the loop's cycles do not fit it: the loop was
+# refused, restarted, and refused again. Twice on GitHub's runner on 2026-11-28, and whether this
+# robot came up depended on which process reached the directory first. The loop's own lock note —
+# its running pid, and `ready` — is what says the order held.
+wait_for_loop() {
+  local lock="$ROOT/data/blackbox/writer.lock" waited=0 pid held
+  while [ "$waited" -le 150 ]; do
+    pid="$(systemctl show -p MainPID --value skynetk.service 2>/dev/null || true)"
+    held="$(cat "$lock" 2>/dev/null || true)"
+    case "$held" in
+      "skynetk pid ${pid:-none} start "*" ready") return 0 ;;
+    esac
+    if systemctl is-failed --quiet skynetk.service; then
+      break
+    fi
+    sleep 0.2
+    waited=$((waited + 1))
+  done
+  warn "the control loop did not take the black box within 30 seconds; starting the supervisor
+    anyway, so the assertions below say what is wrong. \`journalctl -u skynetk -n 50\` has why."
 }
 
 # Wait until the robot **answers**, not until a file exists.

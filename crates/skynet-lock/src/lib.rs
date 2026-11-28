@@ -118,11 +118,35 @@ impl std::fmt::Display for LockError {
 
 impl std::error::Error for LockError {}
 
+/// The word a creator appends to its own note once its ring is the one to read (§26.3).
+///
+/// In the note because the note is the one thing in the directory made new for every holder, so a
+/// `ready` in it is this tenure's. A marker file would outlive its writer as the ring does, and a
+/// robot that boots the same way each time gives its daemon the same pid and start time each time.
+pub(crate) const READY: &str = "ready";
+
+/// Whether a lock note says its holder has finished opening the ring.
+pub(crate) fn is_ready(note: &str) -> bool {
+    note.split_whitespace().last() == Some(READY)
+}
+
+/// A lock note with the readiness word taken off, for a sentence that names the holder.
+pub(crate) fn holder_named(note: &str) -> &str {
+    let note = note.trim();
+    if is_ready(note) {
+        note[..note.len() - READY.len()].trim_end()
+    } else {
+        note
+    }
+}
+
 /// A held lock. Released on drop.
 #[derive(Debug)]
 pub struct WriterLock {
     path: PathBuf,
     reclaimed_from: Option<String>,
+    // What this holder wrote, for `mark_ready` to repeat with one word more.
+    note: String,
 }
 
 impl WriterLock {
@@ -176,6 +200,7 @@ impl WriterLock {
                 Ok(WriterLock {
                     path,
                     reclaimed_from,
+                    note,
                 })
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -208,6 +233,14 @@ impl WriterLock {
     /// Where the lock file is.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Say in the note that the ring is now the one to read: the same note, and [`READY`] after it.
+    /// Replaced by rename, so no reader sees a prefix; the pid and start stay where [`liveness`]
+    /// reads them.
+    pub(crate) fn mark_ready(&self) -> std::io::Result<()> {
+        let ready = format!("{} {READY}\n", self.note.trim_end());
+        ring_file::publish(&self.path, ready.as_bytes())
     }
 }
 
@@ -373,6 +406,30 @@ mod tests {
             Some(note.as_str()),
             "a reclaim that nothing can report is a reclaim nobody can audit",
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A holder that said it was ready and then died — every `skynetd` stopped with a signal after
+    /// a normal start — is reclaimed exactly as one that died before finishing.
+    #[cfg(unix)]
+    #[test]
+    fn a_holder_that_said_it_was_ready_and_then_exited_is_still_reclaimed() {
+        if !proc_answers() {
+            return;
+        }
+        let dir = scratch("exited-ready");
+        let dead = a_pid_that_has_exited();
+        let note = format!("skynetd pid {dead} start 1 {READY}");
+        fs::write(dir.join(LOCK_FILE), format!("{note}\n")).expect("writable");
+
+        let lock = WriterLock::take(&dir, "skynetd").expect("the pid is still read past the word");
+        assert_eq!(lock.reclaimed_from(), Some(note.as_str()));
+        assert!(
+            !is_ready(&fs::read_to_string(dir.join(LOCK_FILE)).expect("the new note")),
+            "a new holder starts not ready, whatever the last one said",
+        );
+        assert_eq!(holder_named(&note), format!("skynetd pid {dead} start 1"));
+        drop(lock);
         let _ = fs::remove_dir_all(&dir);
     }
 

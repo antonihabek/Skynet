@@ -718,7 +718,11 @@ static int skph_close(skr_ctx *ctx) {
   if (ctx == NULL) return SKR_EINVAL;
   if (ctx->running) {
     skph_send_line(&ctx->main, "X");
-    skph_read_line(&ctx->main, ctx->main.line, SKPH_LINE_MAX); /* best effort; the child is exiting */
+    /* Best effort; the child is exiting. But through `skph_expect`, which drains first: a stop asked
+     * for just before is never waited for, so its answer comes ahead of `X`'s, and reading that as
+     * the goodbye ended the child while its driver was still closing — `drivers/fourier`, whose close
+     * tells the robot about that very stop, never got to (GitHub's runner, 2026-11-28). */
+    (void)skph_expect(ctx, 'R', ctx->main.line, SKPH_LINE_MAX);
   }
   skph_terminate(ctx);
   skph_free_buffers(ctx);

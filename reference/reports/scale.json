@@ -3,7 +3,7 @@
   "rust": {
     "crates": 28,
     "files": 226,
-    "lines": 182118
+    "lines": 182455
   },
   "reference_typescript": {
     "lines": 17372
@@ -19,7 +19,7 @@
     "python_lines": 18267
   },
   "drivers": {
-    "lines": 139180
+    "lines": 139206
   },
   "corpus": {
     "files": 95,

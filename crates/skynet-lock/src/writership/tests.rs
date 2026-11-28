@@ -295,3 +295,74 @@ fn two_processes_over_one_directory_take_every_number_once() {
         TAKE * 2,
     );
 }
+
+/// A holder for `dir` that is this process, as `skynetd`, and an attacher to it, as `skynetk`.
+fn creator_and_attacher(dir: &Path) -> (Creating, Attaching) {
+    let Joining::Creator(creating) = Writership::join(dir, "skynetd").unwrap() else {
+        panic!("nobody else holds the directory");
+    };
+    let Joining::Attacher(attaching) = Writership::join(dir, "skynetk").unwrap() else {
+        panic!("skynetd holds the directory");
+    };
+    (creating, attaching)
+}
+
+/// A ring an earlier run left is not the ring a live creator is about to publish (§26.3).
+///
+/// GitHub's runner, 2026-11-28 (`package`): a six-joint body had run under the same `/data`, so its
+/// ring and its seeded counter were still there. `skynetd` took the lock, `skynetk` attached and
+/// read that ring at once, and refused it as the wrong shape while `skynetd` was replacing it.
+#[test]
+fn an_attacher_reads_the_ring_its_creator_settled_on_and_not_one_left_before_it() {
+    let dir = TempDir::new("stale");
+    let ring = dir.path().join("ring");
+    let Joining::Creator(earlier) = Writership::join(dir.path(), "earlier").unwrap() else {
+        panic!("a fresh directory has no holder");
+    };
+    crate::ring_file::publish(&ring, &[6u8; 64]).expect("the earlier ring");
+    drop(earlier.seed(42));
+
+    let (creating, attaching) = creator_and_attacher(dir.path());
+    let path = ring.clone();
+    let reader =
+        std::thread::spawn(move || attaching.read_ring(&path, crate::ring_file::PUBLISH_WAIT));
+    std::thread::sleep(Duration::from_millis(150));
+    crate::ring_file::publish(&ring, &[3u8; 64]).expect("the creator's ring");
+    let _creator = creating.seed(1);
+
+    let seen = reader.join().unwrap().expect("the creator finished");
+    assert_eq!(
+        seen,
+        vec![3u8; 64],
+        "the attacher read the earlier run's ring"
+    );
+}
+
+/// A creator that never finishes is waited for a bounded time, and one that lets go is reported at
+/// once. Both refusals name it.
+#[test]
+fn an_attacher_waits_a_bounded_time_and_no_longer_than_its_creator_holds_on() {
+    let dir = TempDir::new("unfinished");
+    let ring = dir.path().join("ring");
+    let (creating, attaching) = creator_and_attacher(dir.path());
+
+    let error = attaching
+        .read_ring(&ring, Duration::from_millis(80))
+        .expect_err("the creator has not finished");
+    let text = error.to_string();
+    assert!(
+        text.contains("skynetd") && text.contains("own log"),
+        "{text}"
+    );
+
+    drop(creating);
+    let started = Instant::now();
+    let error = attaching
+        .read_ring(&ring, Duration::from_secs(5))
+        .expect_err("nobody holds the directory");
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "waited on a holder that had gone"
+    );
+    assert!(error.to_string().contains("released"), "{error}");
+}

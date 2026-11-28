@@ -8316,6 +8316,50 @@ mod recorder {
         }
     }
 
+    /// The daemon attaching after the body changed takes the ring its creator publishes (§26.3).
+    ///
+    /// The control loop's half of this failed loudly on GitHub's runner on 2026-11-28. This half is
+    /// silent: this recorder takes any shape, so it took the earlier run's geometry and would have
+    /// written its events at offsets reckoned from it into the ring published a moment later.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_daemon_attaching_after_the_body_changed_takes_the_ring_its_creator_publishes() {
+        use skynet_blackbox::ring::{Geometry, Ring as BlackBox};
+        use skynet_lock::{ring_file, Joining, Writership};
+
+        let root = TempRoot::new("blackbox-stale");
+        let layout = root.layout();
+        let now = Shape {
+            joints: 6,
+            channels: 3,
+        };
+        drop(open(&root, events_only()));
+
+        // The control loop holds the lock and has not replaced the earlier run's ring yet.
+        let dir = layout.blackbox();
+        let Joining::Creator(creating) = Writership::join(&dir, "skynetk").unwrap() else {
+            panic!("the earlier run released its lock");
+        };
+        let at = root.layout();
+        let opening = std::thread::spawn(move || {
+            Recorder::open(&at, supervisor_meta(&at), events_only(), BUDGET)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let (digests, capabilities) = (crate::blackbox::DIGESTS, crate::blackbox::CAPABILITIES);
+        let geometry = Geometry::for_budget(now, digests, capabilities, BUDGET).unwrap();
+        let (ring, store) = BlackBox::create(geometry, supervisor_meta(&layout));
+        ring_file::publish(&dir.join("ring"), &store).unwrap();
+        let creator = creating.seed(ring.next_sequence());
+
+        let daemon = opening.join().unwrap().expect("the daemon attaches");
+        assert_eq!(
+            daemon.geometry().shape,
+            now,
+            "it took a stale ring's geometry"
+        );
+        drop((daemon, creator));
+    }
+
     /// §56.4, end to end: the recording says which body it is of.
     ///
     /// Both directions matter. A robot nobody has told what it is records a **zero** embodiment

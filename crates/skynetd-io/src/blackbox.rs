@@ -136,12 +136,12 @@ impl Recorder {
                 // starts the control loop first, so on a robot with a new `/data` this daemon
                 // arrives while the loop is still writing a 64 MB ring, and a single read returned
                 // `Short` and left the supervisor with no black box for the life of the process.
-                // `skynet_lock::ring_file` carries the run and the reasoning.
-                let store = skynet_lock::ring_file::read_when_published(
-                    &path,
-                    skynet_lock::ring_file::PUBLISH_WAIT,
-                )
-                .map_err(|e| io_error("opening", &path, e))?;
+                // `skynet_lock::ring_file` carries the run and the reasoning. A ring that is there
+                // may be an earlier run's, about to be replaced, so it is read once the creator
+                // says so (§26.3; `Attaching::read_ring`).
+                let store = attaching
+                    .read_ring(&path, skynet_lock::ring_file::PUBLISH_WAIT)
+                    .map_err(|e| io_error("opening", &path, e))?;
                 let ring = Ring::open(&store).map_err(|error| {
                     std::io::Error::other(format!(
                         "{holder} holds this black box directory and the ring it created cannot be \
