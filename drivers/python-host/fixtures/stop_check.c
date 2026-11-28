@@ -123,7 +123,22 @@ int main(int argc, char **argv) {
   run_t again = {driver, ctx, 0, {0}, 0.0};
   run_extension(&again);
   check(again.rc == 3 && strcmp(again.out, "ran") == 0, "and an extension asked for after the release runs again");
+  /* A stop straight before close, the order `skynet driver check` and a robot shutting down after a stop both use. `E` is never waited for, so its answer is still in the pipe
+   * when close asks for `X`'s; close read that line as the child's goodbye and ended the child while its driver was still closing (GitHub's runner, 2026-11-28:
+   * `drivers/fourier`'s close never told the robot about the stop, and dropped its socket without a close frame). */
+  const char *marker = getenv("SKYNET_FIXTURE_CLOSED");
+  if (marker != NULL) remove(marker);
+  check(driver->emergency_stop(ctx) == SKR_OK, "a stop asked for straight before close returns at once");
   check(driver->close(ctx) == SKR_OK, "close() stops the child");
+  if (marker != NULL) {
+    char said[64] = {0};
+    FILE *closed = fopen(marker, "r");
+    if (closed != NULL) {
+      if (fgets(said, sizeof said, closed) == NULL) said[0] = '\0';
+      fclose(closed);
+    }
+    check(strncmp(said, "closed after", 12) == 0, "and the driver's own close ran to its end before the child was ended, not cut off by the stop's answer read as close's");
+  }
 
   printf("\n%d checks, %d failed\n", checks, failures);
   dlclose(lib);

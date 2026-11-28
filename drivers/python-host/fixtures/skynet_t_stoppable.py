@@ -30,6 +30,13 @@ class StoppableDriver:
         return rhal.SKR_OK
 
     def close(self) -> int:
+        # A driver that tells its robot about a stop it was just asked for before it lets the session go, as `drivers/fourier` does: the close takes time, and
+        # `SKYNET_FIXTURE_CLOSED` is where it says it got to the end.
+        marker = os.environ.get("SKYNET_FIXTURE_CLOSED")
+        if marker:
+            time.sleep(0.3)
+            with open(marker, "w", encoding="utf-8") as handle:
+                handle.write(f"closed after {self.stop_calls} stop(s)\n")
         return rhal.SKR_OK
 
     def read_state(self, out, deadline_ns: int) -> int:
