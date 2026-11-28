@@ -8,7 +8,7 @@ does, and fail loudly when it doesn't". Everything below follows from that.
 
 You need **Rust stable** (1.82 or newer), **a C compiler** and **make**. That is all the reference
 edition needs — the Rust workspace has no third-party dependencies, so the first build needs no
-network and there is nothing to audit.
+registry access. The cryptography, platform interfaces and first-party code still need review.
 
 ```bash
 git clone https://github.com/antonihabek/Skynet.git
@@ -44,11 +44,13 @@ node tools/check-mirrors.mjs
 
 If you changed an edition, run its line from [`editions/README.md`](editions/README.md).
 
-**Those four are not everything CI runs.** The `invariants` job is about fifty more checks — claims
-this repository makes about itself, each mechanical — and none of them is in the list above. Twice
-now a tree has passed that list and failed CI, once on a lint released after the local toolchain and
-once on four checks that had been red for up to thirteen days behind another red one. So there is a
-runner for the rest:
+Documentation and licence changes also run `node tools/check-publication.mjs`. Maintainers preparing
+publication should follow the [publication guide](docs/publication.md). Preserve this repository and
+its development history; any removal of private historical files needs a reviewed, targeted cleanup
+(§72.1).
+
+**Also run the invariant checks.** These check that the implementation, documentation and safety
+claims agree. The runner reads their commands directly from the CI workflow:
 
 ```bash
 node tools/run-ci-job.mjs invariants          # every step, reported one line each
@@ -57,9 +59,10 @@ node tools/run-ci-job.mjs invariants --list   # what it would run
 ```
 
 It reads the steps out of `.github/workflows/ci.yml`, so there is nothing to keep in sync, and it
-runs every step whatever the one before it did. What it cannot reproduce is the runner — a toolchain,
-a `systemd` or a locale your machine does not have is exactly how the two disagreements above
-happened, so a green run here is the checks passing and not a promise that CI is green.
+runs every step even if an earlier one fails. A local pass checks your environment; GitHub's runners
+may have different toolchains, system services or locales. On Windows, the shell checks need a WSL
+distribution with the Linux prerequisites installed. To check the WSL runner itself, run
+`node tools/run-ci-job.test.mjs`.
 
 ## What a good change looks like here
 

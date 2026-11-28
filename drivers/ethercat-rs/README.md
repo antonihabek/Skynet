@@ -1,20 +1,34 @@
 # skynet-ethercat-rs
 
-CiA 402 drives on an EtherCAT segment, in Rust — a systems port of `drivers/ethercat`'s Python
-driver (Phase 6, item 6.6 in `DRY-COVERAGE-PLAN.md`), the last of the four. One shared object, one
-exported symbol.
+Control CiA 402 drives over EtherCAT with a Rust driver. Protocol behavior is compared with the Python implementation against simulated slaves.
+
+**Test stage:** `ethercat-rs`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Rust 1.82 or newer and make. Run these examples from `drivers/ethercat-rs` unless a command states another directory.
 
 ```bash
 make test    # the frames against vectors from frames.py, and the unit tests. Needs nothing
 make check   # and the live test and SCTS against the Python slave stack, over a veth pair
 ```
 
-`make check` runs `check.sh`, which makes `ecat0`/`ecat1` in an unprivileged network namespace (no
-root, no NIC), serves the Python driver's simulated drives on `ecat1` with
-`python3 -m skynet_ethercat.wire`, and runs this master on `ecat0` over `AF_PACKET` — the arrangement
-SOEM is cross-checked in, with this port where SOEM is.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## What holds it to the Python driver
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What holds it to the Python driver
 
 | Layer | Holds | Against |
 |---|---|---|
@@ -28,7 +42,7 @@ after a refused command carry the first drive to the refused 0.9 rad, and the te
 The CiA 402 profile is `drivers/cia402-rs`, shared with `canopen-rs` exactly as the Python driver
 imports the CANopen package's: two implementations of one state machine disagree exactly once.
 
-## What the port knowingly differs on
+### What the port knowingly differs on
 
 * **No in-process segment.** The Python driver brings simulated drives up in its own process and
   derives `simulator` from the segment's type; the port speaks only to an interface, so it defaults
@@ -43,19 +57,32 @@ imports the CANopen package's: two implementations of one state machine disagree
   inside the stop.
 * `describe` before `open` is `SKR_EPERM`; Python raised.
 
-## What the port does not claim
+### What the port does not claim
 
 A language that permits the Certified ceiling, not an approach to it: the two properties that
 justify it — distributed clocks and STO over FSoE — are the two this repository has never verified
 and cannot, and a veth pair has no propagation delay to measure. `simulator: true` caps this row at
 guest regardless.
 
-## What it makes of the maker's codes
+### What it makes of the maker's codes
 
 The same as [`drivers/ethercat`](../ethercat/README.md#what-it-makes-of-the-makers-codes): a test in `tests/scripted.rs` reads `drivers/fault-vocabulary.json` — the table the Python driver is held to, so the two cannot be given different ones — and holds this port to every code in it and to a code in none (DRY-COVERAGE-PLAN.md item 12.C.6).
 
-## When the link is worse than a cable
+### When the link is worse than a cable
 
 `make chaos` runs `DRY-COVERAGE-PLAN.md` item 12.C.4's contract against this port, and it is now the Python master's subject (`drivers/ethercat/chaos.py`) with this crate's shared object in the master's place. The
 port's stop was always one frame written and not waited for, and it passed as it stood; what the run found here was the Python master's message flood, said once per run of the same cause now (144 identical lines in one
 run, F266). The Python master had the two defects the port did not: a raw socket's `TimeoutError` escaping every entry point, and a stop that waited for the ring's answer (F269).
+
+## Development background
+
+CiA 402 drives on an EtherCAT segment, in Rust — a systems port of `drivers/ethercat`'s Python
+driver (Phase 6, item 6.6 in `DRY-COVERAGE-PLAN.md`), the last of the four. One shared object, one
+exported symbol.
+
+
+
+`make check` runs `check.sh`, which makes `ecat0`/`ecat1` in an unprivileged network namespace (no
+root, no NIC), serves the Python driver's simulated drives on `ecat1` with
+`python3 -m skynet_ethercat.wire`, and runs this master on `ecat0` over `AF_PACKET` — the arrangement
+SOEM is cross-checked in, with this port where SOEM is.

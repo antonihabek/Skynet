@@ -1,11 +1,12 @@
 # skynet-ur — a Universal Robots arm over RTDE
 
-`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this driver its substrate as *"URSim (UR's own
-controller, containerised) … Almost everything, against real vendor software"*, and that is what it
-was built against. **Every byte this driver sends was measured against URSim**, not transcribed from
-memory of a document — which is the difference between this and the thing F15 was right to refuse: a
-hand-written protocol tested against a fake written from the same memory proves that two copies of
-one misunderstanding agree.
+Connect Universal Robots arms through RTDE, dashboard and secondary interfaces. Integration checks use URSim, the vendor controller software.
+
+**Test stage:** `ur_rtde`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/ur_rtde` unless a command states another directory.
 
 ```bash
 make selftest                          # the wire format. Needs nothing
@@ -16,7 +17,22 @@ make check-ursim-models                # the same for every model the driver nam
 SKYNET_UR_HOST=127.0.0.1 make check
 ```
 
-## Three interfaces, because one is not enough
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### Three interfaces, because one is not enough
 
 | Port | What only it can do |
 |---|---|
@@ -35,7 +51,7 @@ The gate is what makes §24's **hold** expressible. A loop that simply stopped w
 `servoj` tracking its last setpoint; `cmd == 0` makes the program call `sync()` instead, which
 yields a control cycle and commands nothing.
 
-## Two things the measurement taught
+### Two things the measurement taught
 
 **`TEXT_MESSAGE` arrives unsolicited, interleaved with replies.** The first thing a fresh URSim says
 is *"Safety Setup has not been confirmed yet"*, and it says it in the middle of the handshake. A
@@ -56,7 +72,7 @@ client — or the same one reconnecting before the controller has released them 
 about a recipe that worked moments earlier. The refusal used to name the wrong cause; it names both
 now, commonest first.
 
-## What it refuses
+### What it refuses
 
 * **A configuration with no `host`.** There is no default: a driver that guessed `192.168.1.100`
   would eventually connect to somebody else's robot.
@@ -67,7 +83,7 @@ now, commonest first.
 * **Any mode but position.** Velocity is `speedj` and torque is not reachable from URScript at all;
   wiring either against a controller nobody has run them on is the shape F15 refused.
 
-## What it does not claim
+### What it does not claim
 
 **Joint torque.** RTDE publishes `actual_current` in amps, and turning that into newton-metres needs
 a torque constant and a gear ratio the controller does not publish. §5.2 forbids inventing one, so
@@ -87,13 +103,13 @@ on any of these three sockets reaches it — the descriptor declares no `estop` 
 URSim is the controller's software on a developer's machine, not a controller: what it proves is the
 protocol and the program, not that a setpoint reaches a joint inside 8 ms.
 
-## No fake
+### No fake
 
 There is no simulated UR in this package, deliberately. A UR driver with a built-in simulator is a
 driver that comes up when the arm is unplugged, and the first thing anybody would learn from it is
 that the robot is fine.
 
-## What it makes of the maker's codes
+### What it makes of the maker's codes
 
 RTDE's `safety_status` is read every cycle and is one of four things for the arm. **Normal** is no flag. **Reduced** is DEGRADED alone: the program
 runs on, and commands are taken. **A protective stop, a recovery, a safeguard stop, a violation or a fault** is FAULT and DEGRADED, and `write_command` answers
@@ -105,7 +121,7 @@ The integers are the RTDE guide's, read, and not measured against URSim, which c
 The table is `drivers/fault-vocabulary.json` and `make faultvocab` holds this driver to it (`tools/fault-vocab/`,
 `DRY-COVERAGE-PLAN.md` item 12.C.6). It says what the driver *does* with a code — never what the code means on the robot in front of you.
 
-## When the link is worse than a cable
+### When the link is worse than a cable
 
 ```bash
 make chaos        # the three sockets through relays that delay, stall, blackhole and reset them, in a network namespace
@@ -125,3 +141,12 @@ controller to answer the pause of the exchange it is leaving.
 
 A stalled RTDE stream is reported the way §24 says a stalled producer is: the sequence of the last sample is held. The contract's runner accepts that as the report (a subject whose `read()` gives its sequence as a
 fourth value), and counts a read that holds its sequence as not claiming to be fresh.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this driver its substrate as *"URSim (UR's own
+controller, containerised) … Almost everything, against real vendor software"*, and that is what it
+was built against. **Every byte this driver sends was measured against URSim**, not transcribed from
+memory of a document — which is the difference between this and the thing F15 was right to refuse: a
+hand-written protocol tested against a fake written from the same memory proves that two copies of
+one misunderstanding agree.

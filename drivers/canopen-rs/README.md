@@ -1,17 +1,33 @@
 # skynet-canopen-rs
 
-CiA 402 drives on a CANopen bus, in Rust — a systems port of `drivers/canopen`'s Python driver
-(Phase 6, item 6.6 in `DRY-COVERAGE-PLAN.md`). One shared object, one exported symbol.
+Control CiA 402 servo drives over CANopen with a Rust driver. Its protocol and drive-profile behavior are compared with the Python implementation.
+
+**Test stage:** `canopen-rs`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Rust 1.82 or newer and make. Run these examples from `drivers/canopen-rs` unless a command states another directory.
 
 ```bash
 make check   # the crate's tests with the kernel-bus half required, then the sim half of SCTS
 ```
 
-`make check` runs under `drivers/canopen/vcan.sh`, which uses the machine's `vcan0` or makes one in
-an unprivileged network namespace — no root. Where it can do neither, it fails rather than passing a
-measurement it did not take.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## What holds it to the Python driver
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What holds it to the Python driver
 
 The Python driver is the executable specification, and the port is measured against it in two
 layers, weakest claim first:
@@ -29,7 +45,7 @@ form and Python writes `json.dumps`'s, and nothing downstream can tell them apar
 read reduced to one empty look after the SYNC — F71's shape — its first read fails with
 `SKR_ETIMEDOUT`.
 
-## What writing it found
+### What writing it found
 
 F73 in `DRY-COVERAGE-PLAN.md`: four paths the Python driver had never run, each fixed there first
 with a check that fails without the fix, because it is the specification. A zero motor-side gear
@@ -39,7 +55,7 @@ the worst, found by the check for the second: a setpoint past RPDO2's 32 bits wa
 frame failed to pack, after which the quick-stop frame — which carries each axis's stored target —
 could not be packed either, and `emergency_stop` raised instead of stopping.
 
-## What the port knowingly differs on
+### What the port knowingly differs on
 
 Four differences from the Python driver, each documented where it happens:
 
@@ -51,7 +67,7 @@ Four differences from the Python driver, each documented where it happens:
   target from an atomic — so `emergency_stop` takes no lock it could wait on, and `write_command`
   re-checks the latch under the lock, as `franka-rs` does.
 
-## What the port does not claim
+### What the port does not claim
 
 A language that permits the Host ceiling, not an approach to it. `read_state` sends a SYNC and waits
 up to the SYNC window behind the body's mutex, which is the Python structure translated and the
@@ -60,6 +76,17 @@ follow-up this port enables. And a virtual bus is still not a bus: no arbitratio
 bus-off, so nothing here says whether eight axes fit in a millisecond at 1 Mbit — the one row the
 plan's table keeps under *not dry-verifiable* for this driver.
 
-## What it makes of the maker's codes
+### What it makes of the maker's codes
 
 The same as [`drivers/canopen`](../canopen/README.md#what-it-makes-of-the-makers-codes): a test in `tests/scripted.rs` reads `drivers/fault-vocabulary.json` — the table the Python driver is held to, so the two cannot be given different ones — and holds this port to every code in it and to a code in none (DRY-COVERAGE-PLAN.md item 12.C.6).
+
+## Development background
+
+CiA 402 drives on a CANopen bus, in Rust — a systems port of `drivers/canopen`'s Python driver
+(Phase 6, item 6.6 in `DRY-COVERAGE-PLAN.md`). One shared object, one exported symbol.
+
+
+
+`make check` runs under `drivers/canopen/vcan.sh`, which uses the machine's `vcan0` or makes one in
+an unprivileged network namespace — no root. Where it can do neither, it fails rather than passing a
+measurement it did not take.

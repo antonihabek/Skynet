@@ -40,6 +40,9 @@ const HERE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 /** The documents that make promises to a developer. Reference documents are not checked here. */
 const DOCUMENTS = [
   'README.md',
+  'docs/supported-robots.md',
+  'docs/publication.md',
+  'LICENSES/README.md',
   // §65's path itself. The README is the one page of concepts; this is the rest of the path.
   'docs/developer-guide.md',
   // The symptom-to-fix reference the guide points at, and the Windows-side ABB procedure.

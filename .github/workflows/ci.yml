@@ -10,10 +10,14 @@
 
 name: ci
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -28,6 +32,17 @@ jobs:
       - uses: actions/checkout@v7
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      # A user manager applies §23.4's sandbox through an unprivileged user namespace, and GitHub's
+      # Ubuntu images restrict those through AppArmor: every launch in the end-to-end step failed,
+      # with the daemon naming exactly that. The runner is a development machine, which is where
+      # the daemon's own refusal says to allow them. A robot runs its units in the system manager,
+      # which needs no such namespace and is measured by the sandbox step below.
+      - name: Unprivileged user namespaces, as on a development machine
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - name: Format
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check
@@ -141,11 +156,24 @@ jobs:
 
   # The vendor-facing ABI. A driver author reads these headers before deciding whether the platform
   # is worth an afternoon, so they must compile cleanly from both C and C++.
+  #
+  # Pinned to 24.04 rather than `ubuntu-latest`: the ros2_control steps install ROS 2 Jazzy, which
+  # is published for Noble (24.04) and not for 26.04, which `ubuntu-latest` became on 2026-10-19 —
+  # every one of those steps failed at `apt-get install` from then on.
   abi:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # The kernel-bus suites make their `vcan0` inside an unprivileged user and network namespace
+      # (`drivers/canopen/vcan.sh`), which GitHub's Ubuntu images refuse through AppArmor, so every
+      # one of them failed before it measured anything. Allowed here for `rust`'s reason.
+      - name: Unprivileged user namespaces, as on a development machine
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - name: Mock robot, sim conformance
+        if: ${{ !cancelled() }}
         working-directory: drivers/mock
         run: make check
       - name: The C++ wrapper still compiles
@@ -693,8 +721,9 @@ jobs:
       # `ros-jazzy-hardware-interface-testing`, `ros2_control`'s own test components, which fail a
       # read or deactivate themselves on command — what pins F142 without a vendor's controller.
       #
-      # Jazzy targets noble, which is what `ubuntu-latest` is. When that stops being true this step
-      # fails at the apt line rather than quietly skipping, which is the answer §15 asks for.
+      # Jazzy targets noble, which is why this job is pinned to `ubuntu-24.04`: `ubuntu-latest`
+      # stopped being noble on 2026-10-19, and this step failed at the apt line rather than quietly
+      # skipping, which is the answer §15 asks for.
       - name: ros2_control
         if: ${{ !cancelled() }}
         run: |
@@ -1132,7 +1161,7 @@ jobs:
       - name: The reference oracle type-checks
         if: ${{ !cancelled() }}
         run: |
-          pnpm add typescript @types/node
+          pnpm install --frozen-lockfile
           pnpm exec tsc -p .
 
       # §72.1 splits the code and does not split the specification, and §31.4 makes the reference
@@ -1189,6 +1218,10 @@ jobs:
       - name: The golden path still describes this repository
         if: ${{ !cancelled() }}
         run: node tools/check-golden-path.mjs
+
+      - name: Public documentation and upstream notices are complete
+        if: ${{ !cancelled() }}
+        run: node tools/check-publication.mjs
 
       # `tools/run-ci-job.mjs` runs every step of a job whatever the one before it did, and GitHub
       # skips a step that has no `if:` once an earlier one has failed. So a red step hid the ones after

@@ -483,14 +483,15 @@ impl Recorder {
         )
     }
 
-    /// The ring's bytes, for a test that reads records back.
-    #[cfg(test)]
+    /// The ring's bytes, for a test that reads records back. Its only readers are the remote
+    /// provenance tests, which are `cfg(unix)` because their queue's path is a unit name.
+    #[cfg(all(test, unix))]
     pub(crate) fn read_for_tests(&self) -> Vec<u8> {
         self.read().expect("the ring reads")
     }
 
     /// The ring's records, oldest first, for a test that reads records back.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn ordered_for_tests(&self, store: &[u8]) -> Vec<skynet_blackbox::Record> {
         skynet_blackbox::tally::ordered(&self.ring, store)
     }

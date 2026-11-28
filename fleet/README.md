@@ -1,10 +1,13 @@
 # fleet — every public robot description, through the OS
 
-`DRY-COVERAGE-PLAN.md` Phase 10. No robot will be bought (*Decisions* 18), and the owner asked for
-every robot there is to be tested as far as technical testing reaches (*Decisions* 20). A driver
-needs a robot's interface and most robots publish none; almost every robot publishes a
-**description** — a URDF or an MJCF — and a description is enough to ask the OS every question that
-does not need the robot's wire.
+Run public URDF and MJCF robot descriptions through descriptor import, conformance checks and the
+Safety Kernel in simulation. This tests how the OS handles different bodies; it does not test a
+physical robot or establish that a hardware driver works.
+
+The committed report covers 224 public robot descriptions of 177 robots, with 174 through
+conformance and the kernel loop. These figures are checked against the report in CI.
+
+## Run the sweep
 
 ```bash
 pip install -r fleet/requirements.txt

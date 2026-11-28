@@ -1,4 +1,15 @@
-# Specification
+# Documentation
+
+Start with the [project overview](../README.md), then choose a guide:
+
+- [Developer guide](developer-guide.md): build the OS, write a driver and run the services.
+- [Supported robots](supported-robots.md): models, driver stages and test counterparts.
+- [Bench runbook](bench-runbook.md): physical commissioning and the limits of dry evidence.
+- [Troubleshooting](troubleshooting.md): symptoms, diagnostics and next steps.
+- [Current status](status.md) and [release changes](../CHANGELOG.md).
+- [Development history](history/README.md): historical findings and decisions.
+
+## Specification
 
 One document: [`skynet-os-architecture.md`](skynet-os-architecture.md), the specification of
 Skynet OS. Every `§` reference in this repository — in code, in commit messages, in error messages

@@ -21,7 +21,7 @@
  * 3. A `docs/robot-support.md` whose generated blocks are not what this would write now.
  * 4. A name in that page's section 4 "Not driven" column with no row in section 5, where each claim that a
  *    robot cannot be driven is challenged.
- * 5. A `README.md` whose robot list (the generated `robots` block, written from `readme` in
+ * 5. A `docs/supported-robots.md` whose robot list (the generated `robots` block, written from `readme` in
  *    `drivers/robots.json`) is not what this would write now; a row whose drivers are not at one stage; a
  *    driver or `ros2_control` body that no row names.
  *
@@ -177,10 +177,10 @@ function confidence() {
 }
 
 /**
- * The robot list on the front page: `readme.groups` in `drivers/robots.json`, with each row's stage read
+ * The linked robot index: `readme.groups` in `drivers/robots.json`, with each row's stage read
  * from the manifest and never written by hand. A row whose drivers are not all at one stage is refused (it
  * would have to say two things in one cell), and so is a driver, or a `ros2_control` body, that no row names:
- * the front page cannot leave a robot out or say more than the manifest does.
+ * the robot index cannot leave a robot out or say more than the manifest does.
  */
 function readmeRobots() {
   const readme = JSON.parse(read('drivers/robots.json')).readme
@@ -223,7 +223,7 @@ const all = rows()
 const blocks = { summary: summary(all), installable: installable(all), confidence: confidence(), details: details() }
 
 const doc = read(DOC)
-const README = 'README.md'
+const README = 'docs/supported-robots.md'
 const readme = read(README)
 
 /**

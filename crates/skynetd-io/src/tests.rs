@@ -904,7 +904,12 @@ fn the_rings_group_is_one_name_in_the_launcher_the_installer_and_the_loop() {
     );
 }
 
+// The network switch tests below install through `Store::activate`, whose atomic symlink swap
+// §37.1 requires exists only on POSIX, so they and the helpers only they use are `cfg(unix)`, as
+// the module header says.
+
 /// Install a package of any kind into the fixture store, activated.
+#[cfg(unix)]
 fn install_kind(fixture: &Fixture, id: &str, kind: &str) -> String {
     let source = fixture
         .root
@@ -922,11 +927,13 @@ fn install_kind(fixture: &Fixture, id: &str, kind: &str) -> String {
     digest
 }
 
+#[cfg(unix)]
 fn install_service(fixture: &Fixture, id: &str) -> String {
     install_kind(fixture, id, "service")
 }
 
 /// One `packages[]` entry of a desired state, for the network switch tests.
+#[cfg(unix)]
 fn desired_entry(id: &str, digest: &str, kind: &str, state: &str, grants: &str) -> String {
     format!(
         "{{\"id\":\"{id}\",\"version\":\"1.0.0\",\"digest\":\"{digest}\",\"kind\":\"{kind}\",\"state\":\"{state}\",\"grants\":[{grants}]}}"
@@ -934,6 +941,7 @@ fn desired_entry(id: &str, digest: &str, kind: &str, state: &str, grants: &str) 
 }
 
 /// The desired state naming one package, for the network switch tests.
+#[cfg(unix)]
 fn desired_package(id: &str, digest: &str, kind: &str, state: &str, grants: &str) -> String {
     format!(
         "{{\"generation\":42,\"os\":{{\"channel\":\"stable\",\"version\":\"\"}},\"packages\":[{}]}}",
@@ -944,6 +952,7 @@ fn desired_package(id: &str, digest: &str, kind: &str, state: &str, grants: &str
 /// §96's switch, end to end: the choice lands in the desired state with nothing else in the
 /// document moved, the inline pass puts the grant into force, and the start waits for a safe
 /// state — which is the restart the new sandbox needs, deferred honestly.
+#[cfg(unix)]
 #[test]
 fn the_network_switch_writes_the_choice_and_the_grant_lands() {
     let mut fixture = Fixture::new("network-switch");
@@ -1022,6 +1031,7 @@ fn the_network_switch_writes_the_choice_and_the_grant_lands() {
 
 /// Switching off revokes without waiting — revocation is the safe direction — and the audit row
 /// carries `held` as the previous value, which for a token is the whole of it.
+#[cfg(unix)]
 #[test]
 fn switching_network_off_revokes_without_waiting() {
     let mut fixture = Fixture::new("network-off");
@@ -1066,6 +1076,7 @@ fn switching_network_off_revokes_without_waiting() {
 
 /// A policy, a skill and a driver run sealed (or native) whatever is granted, so the switch
 /// refuses them — and leaves the desired state exactly as it found it.
+#[cfg(unix)]
 #[test]
 fn the_network_switch_refuses_what_is_not_a_service() {
     let mut fixture = Fixture::new("network-policy");
@@ -1095,6 +1106,7 @@ fn the_network_switch_refuses_what_is_not_a_service() {
 
 /// The switch writes the choice into the desired state, so without a desired state — or one
 /// that does not name the package — there is nowhere to write it.
+#[cfg(unix)]
 #[test]
 fn the_network_switch_needs_the_package_in_the_desired_state() {
     let mut fixture = Fixture::new("network-undesired");
@@ -1131,6 +1143,7 @@ fn the_network_switch_needs_the_package_in_the_desired_state() {
 
 /// A request that changes nothing writes nothing: no desired edit, no stop, no second audit row
 /// (§81.4).
+#[cfg(unix)]
 #[test]
 fn replaying_the_network_switch_is_quiet() {
     let mut fixture = Fixture::new("network-replay");
@@ -1191,6 +1204,7 @@ fn replaying_the_network_switch_is_quiet() {
 /// The packages list carries the switch's two halves: `wanted` is the choice in the desired
 /// state, `held` is the grant in force, and the two differ between the toggle and the pass
 /// that lands it.
+#[cfg(unix)]
 #[test]
 fn the_packages_list_carries_the_switch_and_what_holds_it() {
     let mut fixture = Fixture::new("network-list");
@@ -16835,15 +16849,26 @@ fn a_recorded_event_leaves_the_audit_row_it_owes() {
 mod remote_provenance {
     use super::*;
 
+    // The queue is a directory named after the package's systemd unit, `skynet:<ns>:<name>`, and
+    // Windows refuses `:` in a path. The queue exists only beside a systemd manager (§90.2), so the
+    // tests that write it, and what only they use, are `cfg(unix)`.
+    #[cfg(unix)]
     use skynet_blackbox::record::Shape;
+    #[cfg(unix)]
     use skynet_blackbox::remote::{sessions, Said};
+    #[cfg(unix)]
     use skynet_policy_host::provenance::{run_name, Mark, Provenance};
 
+    #[cfg(unix)]
     use crate::blackbox::{supervisor_meta, Recorder};
-    use crate::provenance::{decode, drain, Continuity, Record, RemoteCounting};
+    use crate::provenance::RemoteCounting;
+    #[cfg(unix)]
+    use crate::provenance::{decode, drain, Continuity, Record};
 
+    #[cfg(unix)]
     const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+    #[cfg(unix)]
     fn recorder(root: &TempRoot) -> Recorder {
         let layout = root.layout();
         Recorder::open(
@@ -16858,6 +16883,7 @@ mod remote_provenance {
         .expect("a recorder")
     }
 
+    #[cfg(unix)]
     fn remote_events(recorder: &Recorder) -> Vec<(String, String)> {
         let store = recorder.read_for_tests();
         recorder
@@ -16903,6 +16929,7 @@ mod remote_provenance {
         assert!(queue.ends_with(crate::provenance::QUEUE_SUFFIX));
     }
 
+    #[cfg(unix)]
     #[test]
     fn what_the_policy_host_writes_is_what_this_daemon_carries() {
         let root = TempRoot::new("prov-wire");
@@ -16977,6 +17004,7 @@ mod remote_provenance {
         assert_eq!(first.get("digest").and_then(Json::as_str), Some(DIGEST));
     }
 
+    #[cfg(unix)]
     #[test]
     fn counts_wait_for_nothing_and_session_facts_wait_for_a_ring() {
         let root = TempRoot::new("prov-noring");
@@ -16997,6 +17025,7 @@ mod remote_provenance {
         assert_eq!(remote_events(&ring).len(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_run_that_did_not_say_it_ended_makes_its_window_a_floor() {
         let root = TempRoot::new("prov-crash");
@@ -17064,6 +17093,7 @@ mod remote_provenance {
         assert_eq!(closed.counter("remote_stale"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_record_is_decoded_strictly_and_an_unreadable_one_is_recorded_as_such() {
         assert!(matches!(
@@ -17107,6 +17137,7 @@ mod remote_provenance {
         assert_eq!(unreadable, 1, "the join counts it rather than guessing");
     }
 
+    #[cfg(unix)]
     #[test]
     fn facts_the_host_could_not_queue_are_a_gap_in_the_recording() {
         let root = TempRoot::new("prov-gap");

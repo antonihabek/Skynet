@@ -21,7 +21,7 @@
 #     docs/       the specification
 #     models.json the manifest `skynet setup --robot` reads
 #     confidence.json  what dry evidence each driver has, layer by layer, which the same command prints
-#     LICENSE README.md SECURITY.md
+#     LICENSE NOTICE LICENSES/ README.md SECURITY.md
 #
 # `install.sh` and `virtual-robot.sh` recognise this shape — binaries at bin/ and no Cargo.toml —
 # and run from it without building anything, and `skynet setup --robot <model>` resolves a driver
@@ -128,7 +128,8 @@ install -m 0755 "$REPO/packaging/install.sh" "$REPO/packaging/virtual-robot.sh" 
 install -m 0644 "$REPO/packaging/README.md" "$STAGE/packaging/README.md"
 install -m 0644 "$REPO/packaging/systemd/"*.service "$STAGE/packaging/systemd/"
 install -m 0644 "$REPO/docs/skynet-os-architecture.md" "$STAGE/docs/"
-install -m 0644 "$REPO/LICENSE" "$REPO/README.md" "$REPO/SECURITY.md" "$STAGE/"
+install -m 0644 "$REPO/LICENSE" "$REPO/NOTICE" "$REPO/README.md" "$REPO/SECURITY.md" "$STAGE/"
+cp -R "$REPO/LICENSES" "$STAGE/LICENSES"
 # The robot manifest, so `skynet setup --robot` refuses typed (missing SDK, sim-only)
 # from a bundle too — not only from a checkout that has drivers/ beside it.
 install -m 0644 "$REPO/drivers/models.json" "$STAGE/models.json"

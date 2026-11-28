@@ -1,22 +1,34 @@
 # skynet-fourier — a Fourier GR-1 humanoid over RoCS
 
-`DRY-COVERAGE-PLAN.md`'s Phase 7 item 3: the buyable humanoids after the Unitrees. Fourier
-publishes the interface as an MIT-licensed Python SDK (`fftai/rocs_client_py`): an HTTP+WebSocket
-server on the robot, joint commands as WebSocket `move_joint` messages addressed by `(no,
-orientation)`, per-motor position/velocity/current over HTTP. No simulator ships with it, so the
-substrate is a loopback fake of the documented shapes — the Pudu arrangement, one class up:
-joints this time, not tasks.
+Connect a Fourier GR-1 humanoid through its RoCS HTTP and WebSocket interfaces. Tests use a local simulated server and the vendor Python client.
+
+**Test stage:** `fourier`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/fourier` unless a command states another directory.
 
 ```bash
 git clone --depth 1 https://github.com/fftai/rocs_client_py /tmp/rocs_client_py
 make check FOURIER_SDK=/tmp/rocs_client_py WSCLIENT=/tmp/websocket-client-1.9.0
 ```
 
-The driver is Python and runs under `drivers/python-host` (the wire is HTTP+WebSocket and
-`urllib`/`socket` are stdlib; the one framing they lack is `wscodec.py`). Python's tier ceiling
-is Guest and a humanoid commanded over a socket was never holding a real-time path either.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## The fake is a RoCS server, and it counts the clamps
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The fake is a RoCS server, and it counts the clamps
 
 `skynet_fourier/fake_rocs.py` serves the endpoints this driver speaks — limit/list, PVC, stop,
 the `/ws` command channel — plus the doc-example shapes the cross-check's vendor client touches
@@ -40,7 +52,7 @@ the cross-check serves the fake there. And their `Camera`, constructed with ever
 `GET /control/camera_status`, which the fake now serves. Both are theirs, worked around without
 touching their code.
 
-## Joints are motors, discovered live
+### Joints are motors, discovered live
 
 RoCS publishes no motor inventory and no name↔(no, orientation) map — the motor list arrives at
 runtime off `/robot/motor/limit/list` — so the driver exposes what the robot reports, named by
@@ -53,7 +65,7 @@ name only. That is the ceiling the roles test states, truthfully.
 this body is position-only and other modes are refused, not emulated. Masked joints hold by
 sending nothing for them. Commands are clamped to the live limits, the vendor client's rule.
 
-## Where it stops
+### Where it stops
 
 | | |
 |---|---|
@@ -63,7 +75,7 @@ sending nothing for them. Commands are clamped to the live limits, the vendor cl
 | **Velocities, efforts, base pose** | All NaN. The PVC velocity has no published unit, the current has no published torque conversion, and the pushed `basestate` is an undocumented frame — §24 throughout |
 | **Contact, gravity, a body on the ground** | Not in the substrate at all, and a legged body is where that matters most — a humanoid that cannot fall over is the larger lie |
 
-## What the descriptor declares, and what it will not
+### What the descriptor declares, and what it will not
 
 Travel per joint, from the live limit list, because that is what the machine reports about
 itself. The envelope carries a **torque ceiling only**, the Unitree precedent with the same
@@ -76,8 +88,23 @@ Config: `host` (default 127.0.0.1), `port` (default 8001), `ssl`, `simulator`, a
 (joint name → §5.1 role). `open()` probes the limit list and opens the command channel, so a
 wrong address fails there rather than on a later call.
 
-## Licences
+### Licences
 
 This directory is this tree's licence. It speaks RoCS (endpoint and message shapes from the
 vendor's MIT-licensed client, read — not copied) and implements RFC 6455 framing in its own
 code. The vendor repo and `websocket-client` are imported at check time only, never vendored.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 7 item 3: the buyable humanoids after the Unitrees. Fourier
+publishes the interface as an MIT-licensed Python SDK (`fftai/rocs_client_py`): an HTTP+WebSocket
+server on the robot, joint commands as WebSocket `move_joint` messages addressed by `(no,
+orientation)`, per-motor position/velocity/current over HTTP. No simulator ships with it, so the
+substrate is a loopback fake of the documented shapes — the Pudu arrangement, one class up:
+joints this time, not tasks.
+
+
+
+The driver is Python and runs under `drivers/python-host` (the wire is HTTP+WebSocket and
+`urllib`/`socket` are stdlib; the one framing they lack is `wscodec.py`). Python's tier ceiling
+is Guest and a humanoid commanded over a socket was never holding a real-time path either.

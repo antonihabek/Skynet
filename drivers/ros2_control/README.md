@@ -1,10 +1,12 @@
 # skynet-ros2-control — a body behind `ros2_control`
 
-`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this driver its substrate as a *"fake
-`hardware_interface`"*, and `ros2_control` ships one: `mock_components/GenericSystem`, the fake its
-own test suite runs against. So every line below is exercised against the real framework with no
-robot, and against a fake nobody in this repository wrote — which is the only kind of dry run that
-can be wrong in the project's favour.
+Connect robot arms through ROS 2 hardware plugins. Support and test stages are recorded per body because each plugin and controller exposes different capabilities.
+
+**Test stage:** varies by body; consult the [supported-robot table](../../docs/supported-robots.md).
+
+## Build and test
+
+Prerequisites: ROS_ROOT (ROS 2 with ros2-control). Run these examples from `drivers/ros2_control` unless a command states another directory.
 
 ```bash
 make check              # 507 checks against mock_components and ros2_control's own test component
@@ -19,12 +21,22 @@ make check-rsi-docker   # a KUKA KR 6 R900 over RSI, KUKA's own plugin against K
 make check-arcs-docker  # an AUBO i5 against ARCS, AUBO's controller software, through AUBO's own plugin
 ```
 
-`ROS_DISTRO` and `ROS_ROOT` override where it looks. With no `ros2_control` installed the Makefile
-refuses and builds nothing: a driver that compiled without its framework would be a driver nobody
-could load. `make check` also needs `ros-jazzy-hardware-interface-testing` — `ros2_control`'s own
-test components, which fail on command — and refuses by name without it.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## It hosts a `ResourceManager`, and never talks to a `controller_manager`
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### It hosts a `ResourceManager`, and never talks to a `controller_manager`
 
 The obvious shape is a ROS 2 node that publishes to `controller_manager`. This is not that, and §11
 is the reason: *no control decision may require a network round trip*. A setpoint that crosses a DDS
@@ -40,7 +52,7 @@ What that costs is stated rather than absorbed: **a robot driven this way is not
 controllers.** `ros2_control` allows one claim on a command interface and this driver takes it. That
 is the same exclusivity §25.2 gives a capability lease, arriving from the other side.
 
-## The place the two models do not meet
+### The place the two models do not meet
 
 §24's command carries **one mode for the whole body**. `ros2_control` declares command interfaces
 **per joint**, and nothing stops a URDF giving joint A `position` and joint B `velocity`.
@@ -66,7 +78,7 @@ The mismatch itself is a specification question rather than a driver bug, and it
 one: `DRY-COVERAGE-PLAN.md`'s F30, written out as `docs/issues/per-joint-command-modes.md` for a
 maintainer to carry to both copies of the architecture.
 
-## What it reads, and what it will not declare
+### What it reads, and what it will not declare
 
 Position and velocity limits come from the URDF's `<limit>` because they are what they say they are.
 A **torque rating** does not. A `<limit effort="...">` is a design value from a CAD model, not a
@@ -93,7 +105,7 @@ which is a specific and dangerous lie. `ros2_control` has no homing concept at a
 reports a position or does not — so the two-bit homing field is `unreported` rather than either
 answer.
 
-## The second body: a UR5e nobody here wrote
+### The second body: a UR5e nobody here wrote
 
 `urdf/ur5e_mock.urdf` is generated from Universal_Robots_ROS2_Description — the header has the
 commit and the command — with the vendor's own mock `hardware_interface`. So the fake is still
@@ -116,7 +128,7 @@ host blockers left: `watchdog`, because a mock has no controller to fault, and `
 because that is measured where the OS runs. Both fall to a real plugin and a deployment, not to
 more transcription.
 
-## The next eight bodies, and the two torque rows that refused
+### The next eight bodies, and the two torque rows that refused
 
 Phase 7's item 1 in obtainable order (F89): one driver, ten vendors, already written — the work is
 one substrate each. Nine are in `urdf/`, every one generated from the vendor's own description with
@@ -141,7 +153,7 @@ ships no hardware interface: `jaka_driver` is a service-level node over the TCP 
 is unlicensed too. Both are recorded in the plan's session entry; neither is built, and a JAKA
 driver belongs to item 5's long tail (route D, hardware-gated) if anyone asks.
 
-## The last four bodies: item 5's confirmed rows, built
+### The last four bodies: item 5's confirmed rows, built
 
 Phase 7's item 5 swept the long tail and left four vendors confirmed R-reachable and unbuilt
 "because nobody asked". Asked, the four substrates are the same afternoon's work as the nine
@@ -161,7 +173,7 @@ three of the four make the rule look easy: Kawasaki's is 1000000.0, Denso's is 1
 the file, so Skynet's provenance comment sits below it: the first version put the comment first
 and all four bodies refused to open, which the suite caught before anything else did.
 
-## The live body: a UR5e behind URSim, moving
+### The live body: a UR5e behind URSim, moving
 
 `urdf/ur5e_live.urdf` is the same vendors' description, generated for a simulator that answers,
 inside `ur/Dockerfile`'s image — Universal Robots' `ur_robot_driver` 3.9.0 over `ur_client_library`
@@ -216,7 +228,7 @@ It stays a simulator=true guest. URSim moves the trajectory math, not a motor �
 the driver commands a live `ros2_control` stack correctly, and nothing about the arm that stack
 would drive.
 
-## The Doosan body: an M1013 behind DRCF, through Doosan's own plugin
+### The Doosan body: an M1013 behind DRCF, through Doosan's own plugin
 
 `DRY-COVERAGE-PLAN.md` Phase 8, item 8.3, and the second arm in this directory whose vendor plugin
 runs, after the UR5e behind URSim. `urdf/doosan_m1013_live.urdf` is Doosan's own description, generated inside
@@ -287,7 +299,7 @@ they stay unrun. The five provisioned descriptors written by the recipe cite the
 joint limits and nothing else: no Doosan catalogue was read for them, so they carry no torque and no
 claim beyond what the vendor's file says.
 
-## The ABB body: an IRB 1200 over EGM, with no RobotStudio
+### The ABB body: an IRB 1200 over EGM, with no RobotStudio
 
 `DRY-COVERAGE-PLAN.md` Phase 8, item 8.4, and section 6 of `docs/robotstudio-runbook.md`. The
 client is PickNik's `abb_hardware_interface` over ros-industrial's `abb_libegm`, built unmodified
@@ -323,7 +335,7 @@ What it is not: a controller. `EGMActJoint`'s gains and filters, what the speed 
 timeout that stops EGM, the motors' own limits — none of that is in a fake written here. The
 runbook's virtual controller is the rung above, and it stays an owner action.
 
-## The KUKA body: a KR 6 R900 over RSI, through KUKA's own plugin
+### The KUKA body: a KR 6 R900 over RSI, through KUKA's own plugin
 
 `DRY-COVERAGE-PLAN.md` Phase 8, item 8.14. Both ends of the wire are KUKA's: the client is
 `kuka_rsi_driver/KukaRSIHardwareInterface` over KUKA's external-control SDK, and the other end is
@@ -388,7 +400,7 @@ a KRC does with a late reply, with the first read's settle on a real 4 ms stream
 its correction limits, is unmeasured here. OfficeLite — KUKA's virtual controller — is the rung
 above, and it is paid (8.8).
 
-## The AUBO body: an i5 against ARCS, AUBO's controller software
+### The AUBO body: an i5 against ARCS, AUBO's controller software
 
 `DRY-COVERAGE-PLAN.md` Phase 8, item 8.15. The other end of the wire is **ARCS** — the software that
 runs in an AUBO control box — with AUBO's own simulated arm where the drives would be. AUBO documents
@@ -457,7 +469,7 @@ no real-time kernel, so timing, the servo loop at 5 ms under load, and every saf
 reads a current are unmeasured. The i5's travel as the descriptor states it is ABB's on three joints
 until AUBO's block is fixed (F140).
 
-## The stop, and what it is not
+### The stop, and what it is not
 
 `emergency_stop()` latches a flag, and every subsequent `write_command` is refused with
 `SKR_EPERM`. Deactivating the hardware components is what a `ros2_control` integration would do, and
@@ -473,7 +485,7 @@ through a circuit; the plugin behind this may or may not have one, `ros2_control
 so the descriptor declares no `estop` rather than `true`, and §15's `safety.estop.independent` stays
 a bench test nobody passes from here.
 
-## How it was measured, and what that found
+### How it was measured, and what that found
 
 The suite is held to a **defect-seeding campaign** (`tools/seed-defects/seeds/ros2_control.json`, `DRY-COVERAGE-PLAN.md`
 item 12.C.3): 87 defects of the kinds that have really happened to a driver in this repository — a sign, a neighbour's
@@ -500,7 +512,7 @@ It found two defects in the driver itself, each shown red against the bridge as 
   declared **no limits at all** — a revolute joint with no travel. `urdf/attribute_order.urdf` has one joint of each kind, and
   one `tag_attribute` reads them by name.
 
-## A controller that stops answering, and plugins that do not say so (F332, F333)
+### A controller that stops answering, and plugins that do not say so (F332, F333)
 
 `tools/faultproxy/chaos.py` puts the kernel's queue on a link; it cannot be used here, because URSim's and DRCF's own processes talk to each other over the loopback the plugin shares with them,
 so a delay or a loss on it is a fault inside the controller and not on the line to it. The fault a `ros2_control` body most needs to survive is simpler and more usual: **the controller stops
@@ -546,7 +558,7 @@ it fail). Doosan's is measured in `virtual` mode, which is what DRCF takes; its 
 stream stops. What would close F332 is the makers' to do (a read that returns ERROR when no packet has arrived in a few periods — UR's own TODO says as much) or an integrator's (a liveness
 probe on a second connection, which makes the bridge know each vendor's protocol); neither is done here, and a report to a maker is a local draft, not filed anywhere.
 
-## What the substrate cannot show
+### What the substrate cannot show
 
 `mock_components/GenericSystem` copies commands to states. It has no dynamics, no latency, no
 communication failure and no drive that can fault; `ros2_control`'s `test_system` fails only when it
@@ -554,3 +566,18 @@ is told to. So this suite shows that the driver drives
 `ros2_control` correctly and it shows nothing whatever about timing, about a plugin that blocks in
 `read()`, or about what happens when a real fieldbus underneath it drops a cycle. Those are the rows
 the plan's table leaves under *not dry-verifiable* for this driver, and they stay there.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this driver its substrate as a *"fake
+`hardware_interface`"*, and `ros2_control` ships one: `mock_components/GenericSystem`, the fake its
+own test suite runs against. So every line below is exercised against the real framework with no
+robot, and against a fake nobody in this repository wrote — which is the only kind of dry run that
+can be wrong in the project's favour.
+
+
+
+`ROS_DISTRO` and `ROS_ROOT` override where it looks. With no `ros2_control` installed the Makefile
+refuses and builds nothing: a driver that compiled without its framework would be a driver nobody
+could load. `make check` also needs `ros-jazzy-hardware-interface-testing` — `ros2_control`'s own
+test components, which fail on command — and refuses by name without it.

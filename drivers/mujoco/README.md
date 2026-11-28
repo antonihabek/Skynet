@@ -1,19 +1,34 @@
 # skynet-mujoco
 
-The **MuJoCo simulator RHAL driver** — §70. A scene file becomes a Skynet body: a descriptor, a
-clock, a command path and a camera, with no hardware anywhere.
+Run a robot body in the MuJoCo physics simulator. This driver supplies simulated sensors and joints for testing the Skynet command path without physical hardware.
+
+**Simulation only.** This driver provides test bodies and makes no hardware compatibility claim.
+
+## Build and test
+
+Prerequisites: Use the toolchain and simulator dependencies named by the commands below.. Run these examples from `drivers/mujoco` unless a command states another directory.
 
 ```bash
 pip install mujoco
 make check                     # 119 sim-conformance checks against real physics
 ```
 
-§70 is explicit that this is not a lesser path:
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-> MuJoCo and Isaac Sim, and they are not a lesser path — the sim half of SCTS cannot run without
-> them, so they are **load-bearing infrastructure**.
+## Limits and commissioning
 
-## Running it
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### Running it
 
 The driver is served to the OS by [`drivers/python-host`](../python-host), which is what dlopens
 into `skynet driver check`, `skynetd` and anything else that speaks the RHAL:
@@ -49,7 +64,7 @@ with an empty configuration. **There is no default scene.** A simulator driver w
 body, and inventing one would describe a robot nobody asked for and then report conformance results
 about it.
 
-## The clock, which is the whole design
+### The clock, which is the whole design
 
 §35.3 makes the simulator's clock *the kernel's* clock, so a simulation running at a fifth of wall
 speed or ten times it is simply the time the whole system is measured in — watchdogs, rate limits
@@ -73,7 +88,7 @@ cycle *N* is integrated during cycle *N+1*, so **`command_latency_ms` is exactly
 period**. It is the one descriptor field a simulator fills in with more confidence than any hardware
 vendor, and it is filled in by construction rather than by measurement.
 
-## What the descriptor says, and what it refuses to
+### What the descriptor says, and what it refuses to
 
 | Field | Value | Why |
 |---|---|---|
@@ -152,7 +167,7 @@ ten-substep step burst on the control thread from 0.49 ms to 2.1 ms. A binding t
 through a render would make the declaration false, and the loop's zero-overrun assertion is what
 would say so.
 
-## What the RHAL cannot carry, and what happens to it
+### What the RHAL cannot carry, and what happens to it
 
 Each of these is a real thing a modeller writes, and each is named on stderr and left out of
 `joints[]` rather than dropped quietly — a body with fewer joints than the scene has is a surprise
@@ -165,7 +180,7 @@ best delivered at open time.
 | A ball or free joint | Three or six degrees of freedom behind one name; the RHAL's arrays carry one scalar per joint |
 | Two joints on one body | The body drives; the **frame graph** is omitted, because a frame node carries one joint and a tree with a hinge missing from it is worse than none (§44.5) |
 
-## The mask holds, and holds *there*
+### The mask holds, and holds *there*
 
 §24: a zero in the mask is *"hold this joint at its current setpoint"*, and the kernel sends an
 all-masked frame every cycle it has nothing to forward. A position actuator's `ctrl` is its
@@ -202,7 +217,7 @@ The same change made the command all-or-nothing: every value is checked before a
 written, where the loop used to write joint by joint and refuse at the first non-finite value with
 the joints before it already sent (F129).
 
-## Scenes
+### Scenes
 
 Eight, in `scenes/`, and four exist to be refused in a particular way. All are written here, so
 `make check` needs no downloads: a test suite that fetches an asset is a test suite that stops
@@ -218,7 +233,7 @@ working the day that URL moves.
 | `geared.xml`, `geared_motor.xml` | Servos and a motor behind gears, so every value crosses the gear in both directions (F167) |
 | `mixed_modes.xml` | A velocity wheel and a position arm joint: one body, two modes (§86.1, F169) |
 
-## What this is, and is not, evidence of
+### What this is, and is not, evidence of
 
 **Guest tier, twice over.** Python cannot hold a real-time path (§31.3), and a simulator is forced to
 guest by §35.3. Neither cap is removable and the descriptor says both.
@@ -233,7 +248,7 @@ noiseless ground truth that no physical robot has, and a policy that quietly lea
 will find out on hardware. A simulated frame has no acquisition latency and no noise. The
 descriptor's provenance block says each of these where anyone reading it will see it.
 
-## Verified where
+### Verified where
 
 | | |
 |---|---|
@@ -245,3 +260,15 @@ descriptor's provenance block says each of these where anyone reading it will se
 | Linux container, MuJoCo 3.14.0 from PyPI, `MUJOCO_GL=disable` (2026-09-24) | 105 checks, 1 skipped — the no-camera branch, with F121's two hold checks and F129's |
 | Linux container, MuJoCo 3.14.0, no OpenGL (2026-09-26) | 119 checks, 1 skipped — with F162's torque hold, F164, F167's gear and F169's mixed modes, each shown failing against the driver before it; and every public robot description through the fleet sweep (`fleet/`, `reference/reports/fleet.json`) |
 | macOS, Windows | Not exercised |
+
+## Development background
+
+The **MuJoCo simulator RHAL driver** — §70. A scene file becomes a Skynet body: a descriptor, a
+clock, a command path and a camera, with no hardware anywhere.
+
+
+
+§70 is explicit that this is not a lesser path:
+
+> MuJoCo and Isaac Sim, and they are not a lesser path — the sim half of SCTS cannot run without
+> them, so they are **load-bearing infrastructure**.

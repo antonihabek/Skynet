@@ -1,23 +1,34 @@
 # skynet-pudu — a Pudu service robot over the vendor's OpenAPI cloud
 
-`DRY-COVERAGE-PLAN.md`'s Phase 7 item 4: one service-robot driver on the execute path, for a class
-that today has nothing. Pudu, Temi, Keenon and Bear share a body plan from this OS's side — a
-wheeled base with no joints the OS can see, moved by task calls — and of the four, Pudu is the one
-whose task API is published as machine-readable OpenAPI. So this driver speaks Pudu's cloud
-(delivery, cruise and call dispatch; map position and task state reads), and the class gets its
-shape from the one vendor that documents it.
+Dispatch tasks to Pudu service robots through their cloud OpenAPI. This is a task-level, Guest-tier integration; it does not provide real-time motor control.
+
+**Test stage:** `pudu`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/pudu` unless a command states another directory.
 
 ```bash
 git clone --depth 1 https://github.com/pudu-robotics/skills /tmp/pudu_skills
 make check PUDU_SKILL=/tmp/pudu_skills
 ```
 
-The driver is Python and runs under `drivers/python-host` (the cloud is HTTPS and `urllib` is
-stdlib; a C driver would need a TLS library the drivers here do not take on). Python's tier
-ceiling is Guest and the service class is Guest ceiling anyway — a policy that dispatches
-deliveries over the internet was never going to hold a real-time path.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## The fake is a cloud, and it verifies the signature
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The fake is a cloud, and it verifies the signature
 
 `skynet_pudu/fake_cloud.py` serves the seven OpenAPI endpoints this driver speaks on loopback
 HTTP, and on every request it recomputes the HMAC-SHA1 over the string-to-sign and compares in
@@ -37,7 +48,7 @@ non-ASCII unescaped, and the default escaping signs different bytes — a CJK ma
 401'd in production while passing every test in this tree. The driver matches the vendor now, and
 the suite dispatches a CJK delivery to prove it.
 
-## The execute path, under `vendor.pudu.task`
+### The execute path, under `vendor.pudu.task`
 
 `write_command` refuses everything: there are no joints, and §4's shape is the honest one — the
 only route that moves this robot is `extension`, four motions in the pendant's text shape:
@@ -59,7 +70,7 @@ NaN quaternion, because the cloud publishes no yaw and zeros would be a claim. T
 stays 0: task states are free strings and Pudu documents no fault vocabulary, so there is nothing
 honest to derive one from.
 
-## Where it stops
+### Where it stops
 
 | | |
 |---|---|
@@ -69,7 +80,7 @@ honest to derive one from.
 | **Faults** | Undocumented vocabulary; the word stays 0 and transport failures arrive as EIO |
 | **`rhal.state.rate`, `rhal.command.latency`** | A bench measurement, as ever — and over the internet, the interesting one |
 
-## What the descriptor declares, and what it will not
+### What the descriptor declares, and what it will not
 
 Zero joints, `wheeled` base, no control modes, the four §84.1 motions, the `vendor.pudu.task`
 extension, no capabilities, no sensors — and **no envelope**. A delivery robot's limits are map
@@ -82,9 +93,25 @@ and either `cluster` (`cn`/`sea`/`de`/`us`, the vendor's hostnames) or `base_url
 at the fake). `open()` probes the cloud once, so wrong credentials fail there rather than on a
 later call.
 
-## Licences
+### Licences
 
 This directory is this tree's licence. It speaks Pudu's OpenAPI (functional endpoint shapes, from
 the vendor's published skill) and implements the documented signing scheme in its own code — the
 skill repo carries no licence file, so nothing is copied from it; `cross_check.py` only imports
 the vendor's script at check time.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 7 item 4: one service-robot driver on the execute path, for a class
+that today has nothing. Pudu, Temi, Keenon and Bear share a body plan from this OS's side — a
+wheeled base with no joints the OS can see, moved by task calls — and of the four, Pudu is the one
+whose task API is published as machine-readable OpenAPI. So this driver speaks Pudu's cloud
+(delivery, cruise and call dispatch; map position and task state reads), and the class gets its
+shape from the one vendor that documents it.
+
+
+
+The driver is Python and runs under `drivers/python-host` (the cloud is HTTPS and `urllib` is
+stdlib; a C driver would need a TLS library the drivers here do not take on). Python's tier
+ceiling is Guest and the service class is Guest ceiling anyway — a policy that dispatches
+deliveries over the internet was never going to hold a real-time path.

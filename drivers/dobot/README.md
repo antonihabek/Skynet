@@ -1,9 +1,12 @@
 # `drivers/dobot` — a Dobot V4 arm (CR, CRA, E6 and Nova) over the controller's TCP interface
 
-`DRY-COVERAGE-PLAN.md` item 12.E.13. A Dobot V4 controller (the CR series, the CRA, the CRV, the Nova and the Magician E6) is a box with two TCP ports that matter here: **the dashboard on 29999**, a text protocol that takes one
-command at a time and answers each with `ErrorID,{value},Command(params);`, and **the real-time feedback on 30004**, a 1440-byte packet every 8 ms. Both are in the maker's TCP/IP remote control interface document
-(V4.6.6), and the maker publishes a Python client for both (`Dobot-Arm/TCP-IP-Python-V4`, MIT). This driver links nothing of Dobot's: it speaks the protocol, and **the maker's client is run** against a controller written in
-this repository, which is the stage's independent evidence (F118's rung 3).
+Connect Dobot CR, CRA, CRV, Nova and Magician E6 arms through the V4 dashboard and feedback interfaces. Tests exercise the protocol, command refusals and stop behavior.
+
+**Test stage:** `dobot`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/dobot` unless a command states another directory.
 
 ```bash
 make selftest          # 763 checks: the frames, the two links, every refusal, how the arm is opened, the state, the commands, the stop in both modes, the faults, the motions and the lines, against a simulated controller on loopback ports (needs Linux)
@@ -15,7 +18,22 @@ make faultvocab        # the interface document's RobotMode values and the maker
 make check-sdk-docker  # the client half in a container that installs numpy at DOBOT_NUMPY (2.5.3 pinned by hash; `latest` in the nightly's second run)
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -29,7 +47,7 @@ make check-sdk-docker  # the client half in a container that installs numpy at D
 | `chaos.py`, `faultvocab.py` | the subjects for `tools/faultproxy/chaos.py` and `tools/fault-vocab/contract.py` |
 | `sim/fetch-sdk.sh`, `sim/Dockerfile`, `sim/run-sdk.sh` | fetch the maker's client (pinned), and run the client half in a container |
 
-## The body
+### The body
 
 Six revolute joints, `j1` to `j6`, in radians (the controller speaks degrees). It takes a position, one control mode, and its tier ceiling is Guest (§31.3). A position command is one **`ServoJ`**: the controller's own
 dynamic-follow call for streaming a target, which "is not affected by the global speed factor but by the speed limits", so how fast the arm follows is the controller's limit and the operator's `servo` parameters, not a
@@ -49,14 +67,14 @@ speed this driver invents. The state is the packet's `QActual`, not its `QTarget
   `servo` (`t`, `aheadtime`, `gain`, each held to the document's range; a parameter not given is not sent and the controller's default applies), `roles`, `rate_hz`, `timeout_ms`, `stale_ms`, `open_timeout_ms`. A key the
   driver does not read is refused, naming the keys it does.
 
-## What it never does on its own
+### What it never does on its own
 
 It does not take the controller's control mode (`RequestControl()` takes it from whoever has it: a person's decision), it does not power the arm on (about ten seconds, with brakes releasing), it does not enable it
 (that releases the brakes, and carries the payload the operator gave) and it does not clear an alarm. Each is a motion (`request_control`, `power_on`, `enable`, `clear_errors`) that a person asks for. A command is refused, naming
 the state, until the arm is enabled and idle or running. The open reads `RobotMode()` and, for an arm that can answer it, `GetAngle()`, and refuses an arm whose `GetAngle()` and feedback differ by more than two
 degrees: one of them is then in another unit, or the arm is moving fast.
 
-## The stop
+### The stop
 
 `stop_mode` is required and is one of two, because which is the safer is the integrator's risk assessment for this arm, this tool and this payload: **`stop`** is the controller's `Stop()`, which halts the queued motion
 and leaves the arm enabled where it is; **`emergency`** is its software emergency stop, `EmergencyStop(1)`, after which the arm is disabled and in alarm and "must have the emergency stop released and the alarm cleared
@@ -67,7 +85,7 @@ did not carry it or the controller refused it. Commands are refused from the ins
 `EPERM`, the stop's, and not `EIO`, a dead line's (F303); a `ServoJ` is not written once the latch is set; and a stop called while an earlier one is being written is owed its own write (F309). `release_stop` clears
 the latch only after a reading shows the arm not running (`stop`) or in its alarm state (`emergency`, which is then released with `EmergencyStop(0)` and `ClearError()` and left disabled).
 
-## Faults
+### Faults
 
 The state of the arm is read in every packet and the alarm list (`GetErrorID()`) is read at once when the arm first shows an alarm and twice a second while it stays so. **Fail closed**: an alarm (RobotMode 9, or the
 packet's error flag), a collision (11, or the packet's collision flag) and any mode the document does not list are `FAULT` with `DEGRADED`; commands are refused; the fault word is the first alarm of the list (9 for an
@@ -77,7 +95,7 @@ disabled, drag, paused) are `DEGRADED` with the command refused, naming the moti
 
 Motions (`extension`, token `vendor.dobot.task`): `status`, `request_control`, `power_on`, `enable`, `disable`, `clear_errors`, `move <joint>=<rad> … [v=<percent>] [timeout=<s>]`.
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -93,7 +111,7 @@ packets made by the client's dtype read by this driver and random packets made b
 angles and parameters); and the two together: the client connects to the simulated controller, takes control, clears, enables, moves it with `MovJ` and streams `ServoJ` at it while this driver, opened on the same
 controller, reads where the client put it and moves it for the client to read.
 
-## What running it found
+### What running it found
 
 * **F311 — a stop that woke the reading thread spent the period's slot** (found by a `release_stop` at 1 Hz in LEAP's suite, and fixed in OnRobot's, LEAP's and Inspire's; this driver's thread waits on the
   feedback socket and a pipe, and has no slot to spend): the cycle a stop kicked took the place of the next scheduled one, so the reading after a stop was a second or two away.
@@ -107,7 +125,7 @@ controller, reads where the client put it and moves it for the client to read.
   `FAULT` with commands refused, and its word is 65536 plus the mode, above any alarm the maker's table has.
 * **F318 — an arm in alarm whose alarm list had not been read had a fault word of zero**, which is no fault: the word is now 9 (the mode) until the list is read, and the maker's alarm table starts at 16, so the two cannot be taken for each other.
 
-## What it cannot show, and the assumptions it makes
+### What it cannot show, and the assumptions it makes
 
 * **An arm or a controller.** The simulated controller was written from the interface document and from what the client sends, and it is accepted by the client because it was made to be (F15). What it shows is the
   driver's own transaction budget, reading cycle, staleness bound and stop path, and the driver's bytes against the maker's client's, and nothing about Dobot's firmware. No Dobot arm and no Dobot controller software was run.
@@ -121,3 +139,10 @@ controller, reads where the client put it and moves it for the client to read.
 * **The link-chaos `reset` profile is not run**, as in OnRobot's TCP link: a connection the controller drops is made again within half a second while the controller is still there, so the link carries data throughout and
   "outage reported" has no outage to report. `selftest.py` holds what the reset would: that a dropped connection is made again and the arm read and commanded again, that a controller which accepts and will not talk is
   retried at most twice a second, and that one which is not listening is reported as a line that could not be opened. A persistent outage is the blackhole's.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.13. A Dobot V4 controller (the CR series, the CRA, the CRV, the Nova and the Magician E6) is a box with two TCP ports that matter here: **the dashboard on 29999**, a text protocol that takes one
+command at a time and answers each with `ErrorID,{value},Command(params);`, and **the real-time feedback on 30004**, a 1440-byte packet every 8 ms. Both are in the maker's TCP/IP remote control interface document
+(V4.6.6), and the maker publishes a Python client for both (`Dobot-Arm/TCP-IP-Python-V4`, MIT). This driver links nothing of Dobot's: it speaks the protocol, and **the maker's client is run** against a controller written in
+this repository, which is the stage's independent evidence (F118's rung 3).

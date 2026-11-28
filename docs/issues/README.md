@@ -1,32 +1,8 @@
 # Proposed amendments
 
-**Four were filed by `DRY-COVERAGE-PLAN.md` Phase 10** from what the fleet sweep measured on every
-public robot description, in the last four rows. Three were filed 2026-09-26 and the owner ratified
-all three on 2026-09-28; the fourth was filed 2026-09-29 and is **proposed**. A fifth, filed the same
-day by Phase 11 from what ArduPilot's boat and submarine showed, is **proposed** too. Each row says how far
-it has been carried.
-
-**Eleven of the fourteen were ratified and built before them.** The last two were filed 2026-09-20 and both
-correct Part VII against the tree and against the vendors rather than settling a design question —
-see the bottom two rows. They were carried 2026-09-21 on the owner's instruction to implement the
-plan fully.
-
-**The ratified nine** — `declared-versus-measured-limits.md` and
-`who-checks-the-real-time-kernel.md` carried 2026-09-18 on the owner's instruction to complete
-Phase 6, and `ethercat-reference-driver-is-not-soem.md` (F48) and `stop-latch-lifetime.md` (F76)
-carried together 2026-09-19 on the instruction to finish every section of the plan — and each is
-kept as the proposal it was
-rather than deleted — the specification is the text that holds, and the value of a proposal
-afterwards is the record of where the built form departed from it. Six departed substantially:
-§85 rejected this directory's two-segment token rule, §88 found the blocker
-`motion-action-space.md` named had dissolved rather than needing the bridge it proposed, §89's
-MuJoCo driver took no lock where `sensor-reads-off-the-control-thread.md` sketched one, §5.3
-folded `declared-versus-measured-limits.md`'s §44 half into itself (§44 holds no envelope field
-list) and disambiguated `envelope.basis` from §87's safe-state `basis`, `who-checks` gained
-the harness override the existing `--tier host` tests needed, and
-`part-vii-says-none-of-it-is-built.md`'s "sixteen drivers" is not restated — the count went stale
-between filing and carrying, which is F86's own argument about figures nothing checks. The rule
-below is why they were files here first, and it stands for the next one.
+These documents record proposed changes and the reasoning behind them. The table below identifies
+which proposals were adopted and where. Adopted proposals remain here for historical context; the
+[specification](../skynet-os-architecture.md) defines current behavior.
 
 **Nothing in this directory is a change on its own.** `CONTRIBUTING.md`:
 

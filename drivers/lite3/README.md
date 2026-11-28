@@ -1,8 +1,12 @@
 # skynet-lite3 — a Jueying Lite3 quadruped over MotionSDK's wire
 
-`DRY-COVERAGE-PLAN.md`'s Phase 7, quadruped row. F92 specified it and left it unbuilt: *"Lite3
-MotionSDK public MIT, joint-level UDP, no vendor sim or fake, no X20 SDK; Fourier-shaped, SDK
-client unmodified against a fake motion host."* This is that row.
+Connect a Deep Robotics Jueying Lite3 using the vendor client. Tests exercise commands, state decoding and failure handling against a simulated motion host.
+
+**Test stage:** `lite3`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: LITE3_SDK (Deep Robotics' headers and client, MIT, not vendored). Run these examples from `drivers/lite3` unless a command states another directory.
 
 ```bash
 git clone --depth 1 https://github.com/DeepRoboticsLab/lite3_motionsdk /tmp/lite3_motionsdk
@@ -10,10 +14,22 @@ make check LITE3_SDK=/tmp/lite3_motionsdk
 make suite                       # the driver's own suite alone; needs no SDK at all
 ```
 
-The driver is C++ and links nothing of the vendor's. The wire is three words and a struct, and
-`lite3_wire.hpp` carries it with the vendor's own file named beside every constant.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## Why the vendor's library is on the other end rather than under the driver
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### Why the vendor's library is on the other end rather than under the driver
 
 MotionSDK's `Sender`/`Receiver` pair is a demo's shape, not a driver's: `Receiver`'s port is fixed
 inside the prebuilt library, `RobotStateInit()` moves every joint to zero and then sleeps seven
@@ -36,7 +52,7 @@ library**, which is weaker evidence than a document and is labelled as such in `
 cross-check is the corroboration: the vendor's own `Sender` drives the fake, and a code this tree
 had wrong would land as `unknown_code` in the fake's report. It lands as zero.
 
-## The three things the mapping has to get right
+### The three things the mapping has to get right
 
 §24 commands a body in one mode, and `JointCmd` is not a mode. It is an impedance command — every
 joint carries `position`, `velocity`, `torque`, `kp` and `kd` at once — and the drive computes, at
@@ -75,7 +91,7 @@ takes control in the same call as the first command it is for, and **re-takes it
 been quiet for longer than half the reclaim window**. The suite holds it: a command inside the window
 is one datagram, a command after it is two.
 
-## What the descriptor declares, and what it will not
+### What the descriptor declares, and what it will not
 
 Joint names, travel, velocity and torque are all Deep Robotics' own, from `Lite3_rl_deploy`:
 `run_policy/lite3_test_policy_runner_onnx.cpp` for the names, and
@@ -109,7 +125,7 @@ The IMU, the joint temperatures and the foot forces go out under `vendor.lite3.t
 reply carries what only the driver knows about the session: arrivals, drops, stale reads, the push
 interval it measured, and how many times it had to take control right back.
 
-## Control right across a link outage
+### Control right across a link outage
 
 The robot takes the legs back after a second without a command it **received** (MotionSDK README 2), and a command is a datagram nothing answers, so a driver's `OK` says the socket took it and nothing about the
 machine. This driver used to re-take control right only when *its own* sends had been quiet, and a link outage is not that: a control loop that goes on writing through a link that is down is never quiet, the
@@ -123,7 +139,7 @@ and its plant read through an optional sixth argument of `fake_motion_host`, a t
 and 58 of 58 seeded defects are noticed. The host is the fake written here (F15): this shows the driver's own waits, staleness, stop and control right against a link that delays, loses, repeats, reorders, cuts
 short, corrupts and blackholes datagrams, and nothing about Deep Robotics' motion host.
 
-## Where it stops
+### Where it stops
 
 | | |
 |---|---|
@@ -134,7 +150,7 @@ short, corrupts and blackholes datagrams, and nothing about Deep Robotics' motio
 | **Contact, gravity, a body on the ground** | Not in the substrate at all, and a legged body is where that matters most. This fake cannot fall over and cannot stand up |
 | **The 20 kHz current loop** | The fake integrates a torque into a velocity and nothing else. Real drives have dynamics, saturation and heat |
 
-## Two things the vendor's own code does that are worth knowing
+### Two things the vendor's own code does that are worth knowing
 
 **The single-value path sends `12 + value` bytes and copies from a null pointer.** `CmdDone` reads
 `EthCommand`'s union as a size for the `memcpy` and as a length for the `send`, whichever half was
@@ -150,8 +166,19 @@ against the length the header declares and drops what does not carry a whole `Ro
 it in the telemetry reply. You will also see `98 : Cannot bind the socket` from the vendor's
 `Receiver` at startup: it binds 43897 twice and prints the second failure. Neither is this tree's.
 
-## Licences
+### Licences
 
 This directory is Apache-2.0. MotionSDK is MIT and `Lite3_rl_deploy` is Apache-2.0; neither is
 vendored here, the driver links neither, and `make check` refuses rather than running half of
 itself when the SDK is not named.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 7, quadruped row. F92 specified it and left it unbuilt: *"Lite3
+MotionSDK public MIT, joint-level UDP, no vendor sim or fake, no X20 SDK; Fourier-shaped, SDK
+client unmodified against a fake motion host."* This is that row.
+
+
+
+The driver is C++ and links nothing of the vendor's. The wire is three words and a struct, and
+`lite3_wire.hpp` carries it with the vendor's own file named beside every constant.

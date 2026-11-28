@@ -695,11 +695,12 @@ impl Producer<'_> {
         slot[MOTION_AT].store(motion.deadline_ms.to_bits(), Ordering::Relaxed);
         write_name(slot, MOTION_AT + 1, &motion.name);
         write_name(slot, MOTION_AT + 1 + NAME_WORDS, &motion.holder);
-        for index in 0..MAX_MOTION_PARAMETERS {
-            // Every slot of the fixed array, not only the declared ones, for `publish`'s reason:
-            // a shorter request must not leave the previous one's names above it.
+        // Every slot of the fixed array, not only the declared ones, for `publish`'s reason: a
+        // shorter request must not leave the previous one's names above it. The array is
+        // `[Name; MAX_MOTION_PARAMETERS]`, so iterating it is every slot.
+        for (index, parameter) in motion.parameters.iter().enumerate() {
             let at = MOTION_AT + 1 + NAME_WORDS * (2 + index);
-            write_name(slot, at, &motion.parameters[index]);
+            write_name(slot, at, parameter);
         }
 
         core::sync::atomic::fence(Ordering::Release);
@@ -846,10 +847,10 @@ impl Consumer<'_> {
                 text.name = name;
                 text.holder = holder;
                 let mut torn = false;
-                for index in 0..MAX_MOTION_PARAMETERS {
+                for (index, parameter) in text.parameters.iter_mut().enumerate() {
                     let at = MOTION_AT + 1 + NAME_WORDS * (2 + index);
                     match read_name(slot, at) {
-                        Some(parameter) => text.parameters[index] = parameter,
+                        Some(read) => *parameter = read,
                         None => {
                             torn = true;
                             break;
@@ -1086,8 +1087,8 @@ mod tests {
         let words = region(1);
         let ring = Ring::create(&words, 1).expect("create");
         let mut sent = command(3, MAX_CHANNELS);
-        for channel in 0..MAX_CHANNELS {
-            sent.mask[channel] = (channel % 251) as u8;
+        for (channel, bit) in sent.mask.iter_mut().enumerate() {
+            *bit = (channel % 251) as u8;
         }
         ring.producer().publish(&sent).expect("publish");
 

@@ -1,9 +1,12 @@
 # `drivers/reachy_mini` — a Pollen Robotics Reachy Mini over its daemon's REST interface
 
-`DRY-COVERAGE-PLAN.md` item 12.E.12. Reachy Mini is Pollen Robotics' open-source desktop robot: a head on a Stewart platform (six degrees of freedom), a body that turns, and two antennas. Its software is
-one program, `reachy-mini-daemon`, which fronts the Wireless robot (a Raspberry Pi inside), the Lite robot (a USB cable to your computer) and a MuJoCo simulation behind **one REST interface**. This driver
-speaks that interface. The daemon is the maker's (`reachy_mini`, Apache-2.0), so this driver's routes and models were read out of the maker's own source, held to it by `layout_check.py`, and its live block
-runs against **the maker's own daemon in the maker's own simulator**: F118's rung 2. It is not a robot.
+Connect a Pollen Robotics Reachy Mini through its daemon API. Integration checks run against the vendor daemon in simulation.
+
+**Test stage:** `reachy_mini`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/reachy_mini` unless a command states another directory.
 
 ```bash
 make selftest          # 168 checks: the shapes and every refusal, against a simulated daemon written here
@@ -13,7 +16,22 @@ make check-layout REACHY_MINI=/path/to/reachy_mini    # routes, models and limit
 make check-sim-docker  # all of it against the maker's own daemon running its MuJoCo simulator, in a container
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -26,7 +44,7 @@ make check-sim-docker  # all of it against the maker's own daemon running its Mu
 | `live.py`, `sim/Dockerfile`, `sim/run-sim.sh` | the substrate image (the maker's repository at a pinned commit, installed with its MuJoCo extra **and its Git LFS meshes**) and the live block |
 | `chaos.py` | the subject for `tools/faultproxy/chaos.py` |
 
-## The body, and what the daemon does not say
+### The body, and what the daemon does not say
 
 The daemon reports whether it is a simulation, its state and the error it holds, and where the head, the body and the antennas are. It documents **head pitch and roll ±40°, head yaw ±180°, body yaw ±160°,
 and the head and body yaw within 65° of each other**, and it says **nothing about the head's translation, the antennas' range, or how fast anything may move**. So:
@@ -45,7 +63,7 @@ and the head and body yaw within 65° of each other**, and it says **nothing abo
 It is a Python driver (`drivers/python-host` runs it), its tier ceiling is Guest (§31.3), it declares one control mode, **position**, and its base is `fixed`. Nine scalar joints: the head's x, y and z (prismatic)
 and roll, pitch and yaw, the body's yaw and the two antennas (revolute), in that order, the antennas right then left as the maker's own comment has them.
 
-## What it refuses to bring up, and what a command does
+### What it refuses to bring up, and what a command does
 
 **It refuses** a daemon that is not running or holds an error, motors that are not enabled (`disabled`, or `gravity_compensation`, where somebody may have a hand on the head: this driver changes neither), a move that
 somebody else started (the daemon ignores `set_target` while one runs), **and a robot that is already outside the ranges the session was given**. That last one was found by running against the maker's own daemon
@@ -57,7 +75,7 @@ further from the last setpoint than the joint's speed allows in one period. A re
 **The stop** latches and returns, and a thread of its own tells the daemon: cancel every move that is running, then `hold` (a target at the present pose) or `limp` (`set_mode disabled`), asked again on a
 lost request. It is a **software stop**: the robot's own safety is the motors' firmware and the person at the desk.
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -70,7 +88,7 @@ lost request. It is a **software stop**: the robot's own safety is the motors' f
 
 The substrate is **rung 2**: the maker's own program and the maker's own simulator are on the other end. The robot's firmware, motors, heat and cables are not.
 
-## What running it found
+### What running it found
 
 * **F245 — the maker's daemon cannot be asked what it was told to go to.** `GET /api/state/full?with_target_head_pose=true` looks as if it can. Before any command it answers **500** (`assert target_pose is not None`
   in `routers/state.py`), and after one it returns the state with **no target in it**: the route builds `target_head_pose` and the response model, `FullState`, has no such field, so the value is dropped. The WebSocket
@@ -99,10 +117,17 @@ The substrate is **rung 2**: the maker's own program and the maker's own simulat
 * **A transport failure was said once per control period (the driver's).** The link-chaos run's blackhole printed "did not answer POST /api/move/set_target: timed out" eleven times in its window; at 20 Hz it
   would be twenty a second. Every failure of a command now goes through the same say-once as a refusal, and a different cause, or the same one after an accepted command, is said again (F247 covers both).
 
-## What it cannot show
+### What it cannot show
 
 * **A robot, Wireless or Lite.** Motor firmware, torque, heat, cables, the head's real dynamics, the real antenna travel and what a real robot's backend does with `limp` are not reached. The maker's simulator is
   MuJoCo with the daemon's own kinematics.
 * **Ranges the maker does not document.** The head's translation and the antennas have none, so the operator's are the driver's, and the live block's (±1 cm, ±1 rad) are the block's choice, not a measurement.
 * **A fault vocabulary.** The daemon reports one error string and no code; the fault word says there is one. `drivers/fault-vocabulary.json` has nothing to bind.
 * **Timing.** One REST request per period over loopback or a LAN is a path for a Guest-tier driver at a few tens of hertz; the daemon's own control loop and the motors' are the maker's, and no claim is made about them.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.12. Reachy Mini is Pollen Robotics' open-source desktop robot: a head on a Stewart platform (six degrees of freedom), a body that turns, and two antennas. Its software is
+one program, `reachy-mini-daemon`, which fronts the Wireless robot (a Raspberry Pi inside), the Lite robot (a USB cable to your computer) and a MuJoCo simulation behind **one REST interface**. This driver
+speaks that interface. The daemon is the maker's (`reachy_mini`, Apache-2.0), so this driver's routes and models were read out of the maker's own source, held to it by `layout_check.py`, and its live block
+runs against **the maker's own daemon in the maker's own simulator**: F118's rung 2. It is not a robot.

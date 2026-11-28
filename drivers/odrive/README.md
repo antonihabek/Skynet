@@ -1,9 +1,12 @@
 # skynet-odrive — ODrive servo axes over CANSimple
 
-`DRY-COVERAGE-PLAN.md` item 12.E.10 asks for the vcan CAN family — Piper, ARX, Allegro,
-ODrive, VESC, moteus — and this is its first driver: one Skynet joint per ODrive axis, over
-ODrive Robotics' CANSimple protocol, on one CAN bus. An ODrive v3 board carries two axes;
-the configuration names nodes, so a body of several boards is several nodes.
+Connect ODrive servo axes over the CANSimple protocol. Each axis becomes a joint; configuration and limits must describe the actual motor and mechanism.
+
+**Test stage:** `odrive`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/odrive` unless a command states another directory.
 
 ```sh
 make check         # the suite, then `skynet driver check` through the real ABI
@@ -14,12 +17,22 @@ make chaos         # the link-chaos contract: the bridge on one vcan, the axes o
 make faultvocab    # the fault-vocabulary contract: the maker's error words through the bridge's read and write
 ```
 
-The driver is Python and runs under `drivers/python-host`; the bus underneath is the
-CANopen driver's (`skynet_canopen.bus`, imported rather than rewritten, its package staged
-beside this one), and the axes are simulated ones written here — first on an in-process
-bus, then on a kernel `vcan`.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## The wire, and why this driver trusts it
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The wire, and why this driver trusts it
 
 CANSimple is arithmetic over eight-byte frames: an 11-bit identifier with the node id in
 the upper six bits and the command in the lower five, a heartbeat carrying the axis error
@@ -45,7 +58,7 @@ the DBC models the motor error as 32 bits while the firmware sends 64 (and the v
 names bits past the first word), and the DBC's input-velocity units are swapped. Both are
 pinned as errata the check fails on if they change — the driver follows the firmware.
 
-## What it reads, and what it will not invent
+### What it reads, and what it will not invent
 
 **Health is the heartbeat.** Every heartbeat carries the axis error word, the axis state,
 and whether the motor, encoder and controller hold errors of their own. A body whose axes
@@ -82,7 +95,7 @@ read as "this joint is unloaded" every cycle).
 so a mixed command is one frame per joint. The input mode is always passthrough — the
 kernel's setpoint reaches the controller unshaped.
 
-## Where it stops
+### Where it stops
 
 | Claim | Standing |
 |---|---|
@@ -96,3 +109,17 @@ The vendor's firmware is read at the pinned commit and never vendored; the bus p
 shares with the CANopen driver is this repository's own. No account, no SDK install, no
 binary beyond the toolchain: `make check` and `make check-vcan` run on any machine with a
 C compiler, Python and (for the second) a kernel that will hand out a CAN socket.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.10 asks for the vcan CAN family — Piper, ARX, Allegro,
+ODrive, VESC, moteus — and this is its first driver: one Skynet joint per ODrive axis, over
+ODrive Robotics' CANSimple protocol, on one CAN bus. An ODrive v3 board carries two axes;
+the configuration names nodes, so a body of several boards is several nodes.
+
+
+
+The driver is Python and runs under `drivers/python-host`; the bus underneath is the
+CANopen driver's (`skynet_canopen.bus`, imported rather than rewritten, its package staged
+beside this one), and the axes are simulated ones written here — first on an in-process
+bus, then on a kernel `vcan`.

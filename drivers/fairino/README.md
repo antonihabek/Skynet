@@ -1,16 +1,35 @@
 # `drivers/fairino` — a FAIRINO FR3 over the vendor's own wires
 
-`DRY-COVERAGE-PLAN.md` Phase 7's cobot class. The plan closed that class with two rows unbuilt —
-*"Fairino and JAKA close the class unbuilt (unlicensed, and JAKA ships no hardware interface)"* —
-and F92 recorded Fairino as blocked because every `package.xml` in `FAIR-INNOVATION/frcobot_ros2`
-carries `TODO: License declaration`.
+Connect a FAIRINO FR3 using its XML-RPC and CNDE interfaces. Tests use a simulated controller and cross-check its messages against the vendor SDK.
 
-That is still true, and it was never what route D needed. **`FAIR-INNOVATION/fairino-cpp-sdk` is
-Apache-2.0 and ships its source.** The ROS 2 wrapper being unlicensed blocks the `ros2_control`
-bridge — route R — and says nothing about writing a driver against the vendor's published wire.
-The class was blocked on the wrong artefact, and this row is the correction.
+**Test stage:** `fairino`: **alpha**. These stages describe software tests; physical hardware validation is still required.
 
-## What is here
+## Build and test
+
+Prerequisites: FAIRINO_SDK (FAIR INNOVATION's client, Apache-2.0, not vendored). Run these examples from `drivers/fairino` unless a command states another directory.
+
+```
+git clone --depth 1 -b v2.3.9-robot3.9.9 \
+  https://github.com/FAIR-INNOVATION/fairino-cpp-sdk /tmp/fairino-cpp-sdk
+make check FAIRINO_SDK=/tmp/fairino-cpp-sdk
+```
+
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -24,15 +43,11 @@ The class was blocked on the wrong artefact, and this row is the correction.
 | `cross_check.cpp` | the vendor's own `FRRobot`, unmodified, against the fake — **25 checks** |
 | `chaos_fake.cpp`, `chaos.py` | the same fake as a shared object that says where the arm is, and the subject that puts a fault-injecting relay in front of each of its three sockets (`make chaos`) — **38 checks** of the link-chaos contract |
 
-```
-git clone --depth 1 -b v2.3.9-robot3.9.9 \
-  https://github.com/FAIR-INNOVATION/fairino-cpp-sdk /tmp/fairino-cpp-sdk
-make check FAIRINO_SDK=/tmp/fairino-cpp-sdk
-```
+
 
 `make suite` is the half that needs no checkout.
 
-## The evidence, and why it is better than the row before it
+### The evidence, and why it is better than the row before it
 
 The Lite3 row had to read four command codes out of a prebuilt library's disassembly. Nothing here
 was guessed: FAIR INNOVATION publish the SDK's **source**, so every port, every verb name, every
@@ -54,7 +69,7 @@ Three independent measurements, and they fail in different ways:
   here would put the vendor's own reader at the wrong offset, and the check that the six drive
   temperatures arrive as 30…35 °C is 823 bytes into that struct.
 
-## The three things the mapping had to get right
+### The three things the mapping had to get right
 
 **The stop is the vendor's own bytes.** `FRRobot::StopMotion()` is not an XML-RPC verb: it writes
 the literal frame `/f/bIII44III102III4IIISTOPIII/b/f` to port 8080. Because that is a constant, the
@@ -75,7 +90,7 @@ velocity a masked joint is commanded zero. Under torque a hold has no value — 
 gives way on an arm holding itself up — so a torque command that masks a joint is **refused**, where
 it used to go out with zero on the masked joint and a notice at the window (F121, carried as 8.13).
 
-## Where the numbers come from
+### Where the numbers come from
 
 **Travel is queried from the controller**, not transcribed: `GetJointSoftLimitDeg` returns the six
 soft limits this arm is actually configured with, and the descriptor publishes those. No other
@@ -102,7 +117,7 @@ still needs a bench measurement nobody here has taken.
 accepts uploaded Lua programs; it is not a computer the OS could be deployed onto, and the vendor
 documents no way to run one's own process there.
 
-## What the controller's own error does
+### What the controller's own error does
 
 The state frame carries `main_code`, the controller's error number, and `sub_code`, which narrows it. A non-zero `main_code` reads
 `FAULT` and `DEGRADED` (§27 reads the second; the first is the maker's "commands are being ignored" of §24) with the number in §24's
@@ -114,7 +129,7 @@ leave the arm able to move — their error list is not in this tree — so none 
 warnings on a healthy controller, that is the one place to say so, and a vocabulary for `drivers/fault-vocabulary.json` is what
 would let the contract hold the rest.
 
-## What a bad link does
+### What a bad link does
 
 `tools/faultproxy/chaos.py` puts a relay in front of each of the three sockets and asks the driver five questions while it delays, stalls, blackholes and resets them (`make chaos`, **38 of 38**,
 nightly in `faults.yml`). It found two defects, and what the driver does now:
@@ -133,7 +148,7 @@ nightly in `faults.yml`). It found two defects, and what the driver does now:
 The fake's plant advances when its stream sends a frame, not on a clock of its own, so the contract's age check is exact for a link that delays what the controller has sent and says nothing about the instant a
 stream is cut off. The fake agrees with whoever wrote it (F15): this is the driver's own waits and stop path, and nothing about FAIR INNOVATION's controller. 82 of 82 seeded defects are noticed, and two controls survive.
 
-## Where it stops
+### Where it stops
 
 * **No FR cobot has run any of this.** The substrate has no kinematics, no collision model, no
   safety system and one integrator per joint. `rhal.state.rate`, `rhal.command.latency` and
@@ -151,7 +166,7 @@ stream is cut off. The fake agrees with whoever wrote it (F15): this is the driv
   registration wall. This substrate exists because that cannot be cloned in a pipeline, and it is
   not a replacement for it.
 
-## Two defects found in the vendor's own SDK
+### Two defects found in the vendor's own SDK
 
 Neither is exploited here and both are recorded because the row met them:
 
@@ -167,3 +182,15 @@ Neither is exploited here and both are recorded because the row met them:
    session goes out with the same number. Harmless, and worth knowing before anyone tries to
    correlate stops by that field. This driver sends the vendor's frame unchanged, count included:
    matching their bytes is worth more here than improving on them.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` Phase 7's cobot class. The plan closed that class with two rows unbuilt —
+*"Fairino and JAKA close the class unbuilt (unlicensed, and JAKA ships no hardware interface)"* —
+and F92 recorded Fairino as blocked because every `package.xml` in `FAIR-INNOVATION/frcobot_ros2`
+carries `TODO: License declaration`.
+
+That is still true, and it was never what route D needed. **`FAIR-INNOVATION/fairino-cpp-sdk` is
+Apache-2.0 and ships its source.** The ROS 2 wrapper being unlicensed blocks the `ros2_control`
+bridge — route R — and says nothing about writing a driver against the vendor's published wire.
+The class was blocked on the wrong artefact, and this row is the correction.

@@ -1,9 +1,12 @@
 # `drivers/ros_industrial` — a robot arm behind a ROS-Industrial `simple_message` server
 
-`DRY-COVERAGE-PLAN.md` item 12.E.6. ROS-Industrial's `simple_message` is the protocol the controller-side servers of a family of industrial robots speak: MotoROS on Yaskawa Motoman, the RAPID
-server of `abb_driver`, `fanuc_driver`, Stäubli's and others each implement it on the controller, and `industrial_robot_client` (the ROS side) speaks it back. ROS-Industrial publish the protocol as
-source (`industrial_core`, BSD-3-Clause) and it builds without ROS, so this driver's wire was read out of the maker's own files, every byte it makes is held to the maker's library, and its live
-block runs against a server **built from that library**: F118's rung 3, an independent implementation of the protocol written by the people who wrote it. It is not any robot maker's controller.
+Connect industrial arms through a ROS-Industrial simple_message server. Tests use a controller built with the upstream message library.
+
+**Test stage:** `ros_industrial`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/ros_industrial` unless a command states another directory.
 
 ```bash
 make selftest          # 146 checks: the wire and every refusal, against a simulated controller
@@ -13,7 +16,22 @@ make check-layout INDUSTRIAL_CORE=/path/to/industrial_core    # constants and by
 make check-sim-docker  # all of it against a server built from the maker's library, in each of its four builds
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -26,7 +44,7 @@ make check-sim-docker  # all of it against a server built from the maker's libra
 | `sim/Dockerfile`, `sim/run-sim.sh`, `live.py` | the substrate image (the maker's repository at a pinned commit, built in the image) and the live block |
 | `chaos.py` | the subject for `tools/faultproxy/chaos.py` |
 
-## The body, and what the wire does not say
+### The body, and what the wire does not say
 
 The protocol carries a joint trajectory point (ten positions, a velocity *ratio*, a duration) to the controller, and a joint feedback and a status back. It carries **no joint limits, no joint count, no
 speed ceiling, no model name, no joint names or roles and no word on whether the controller is a simulation**. A driver for it therefore cannot read the body off the controller the way
@@ -48,7 +66,7 @@ speed ceiling, no model name, no joint names or roles and no word on whether the
 
 It is a Python driver (`drivers/python-host` runs it), its tier ceiling is Guest (§31.3), it declares one control mode, **position**, and its base is `fixed`.
 
-## What it refuses to bring up, and what a command does
+### What it refuses to bring up, and what a command does
 
 **It refuses** a controller that says it is e-stopped, holds an error (the flag *or* the code), has its drives off, says motion is not possible, or is moving under somebody else's command. `STATUS` is a tri-state
 per field (true, false, unknown) and an unknown field is read as neither: it is said aloud and the rest is held to. An error is never cleared here, since it is the evidence of why the arm stopped. It also
@@ -64,7 +82,7 @@ answered with FAILURE is told to the next command, which refuses and starts a ne
 reply, and drops the connection if that lock is stuck. It carries the arm's own positions where the maker's client sends zeros, so that a server that read it as a point would send the arm where it is. It is a **software
 stop**: the controller's emergency-stop input is a circuit, `safety.estop.independent` is a bench test nobody passes from here, and what a controller does with a stop trajectory is its vendor's.
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -78,7 +96,7 @@ stop**: the controller's emergency-stop input is a circuit, `safety.estop.indepe
 The substrate is **rung 3**, not rung 1: ROS-Industrial wrote the protocol and its library, and no robot maker's controller is on the other end. A rung-1 row would be MotoROS on a Yaskawa controller or
 `abb_driver`'s RAPID on an ABB one, which are the robots' own software and are not downloadable without the vendors' toolchains.
 
-## What running it found
+### What running it found
 
 * **F241 — the maker's own server accepts the next client late, and the driver took that for a server that does not answer.** `MessageManager::spin` sleeps five seconds when its connection is down before it accepts the next
   client, so a session opened within five seconds of the last one's end is accepted late and pinged late. The first version waited the three seconds the connection gets and refused a controller that was merely waiting
@@ -91,7 +109,7 @@ The substrate is **rung 3**, not rung 1: ROS-Industrial wrote the protocol and i
 
 * **What the seeding campaign found, and is not a finding of the driver's:** its first run left six survivors, each a test that was missing: a controller that says motion is not possible while it holds no error, an arm somebody else was moving at open, a range that the speed check was refusing in its place (the suite's steps were too big, so the speed refused what the range was meant to), a controller that holds an error or a stop while it says motion is possible, and one equivalent mutant (the stop's own reset of the sequence, which a release makes true again). Each is a check now.
 
-## What it cannot show
+### What it cannot show
 
 * **A robot.** Every number here is the protocol's, against a server that agrees with the maker's library. What a Yaskawa, an ABB or a Fanuc controller does with a trajectory point — its planner, its acceleration limits, its
   alarm table, its safety circuit — is not measured: `RobotStatus.error_code` is each vendor's own number and the protocol defines none, so the fault word carries it verbatim and `drivers/fault-vocabulary.json` says there is
@@ -101,3 +119,10 @@ The substrate is **rung 3**, not rung 1: ROS-Industrial wrote the protocol and i
 * **The arm behind the sockets.** `server.cpp` and `controller.py` move a straight line in joint space at the speed a velocity ratio allows, and fault on a point outside the range. They are the author's, and what they
   do on a sequence gap or a full queue (FAILURE) is this author's choice, not the maker's header, which says only that a server "should" answer, and not any controller's measured behaviour (what MotoROS and the others do is from their documentation, *web, not checked*).
 * **Timing.** One point per period over TCP is a path for a Guest-tier driver at a few tens of hertz. A controller's own interpolation between points is not the safety kernel's, and no claim is made about it.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.6. ROS-Industrial's `simple_message` is the protocol the controller-side servers of a family of industrial robots speak: MotoROS on Yaskawa Motoman, the RAPID
+server of `abb_driver`, `fanuc_driver`, Stäubli's and others each implement it on the controller, and `industrial_robot_client` (the ROS side) speaks it back. ROS-Industrial publish the protocol as
+source (`industrial_core`, BSD-3-Clause) and it builds without ROS, so this driver's wire was read out of the maker's own files, every byte it makes is held to the maker's library, and its live
+block runs against a server **built from that library**: F118's rung 3, an independent implementation of the protocol written by the people who wrote it. It is not any robot maker's controller.

@@ -22,10 +22,28 @@
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+// §65: a guide's links must also work on Pages. Files outside the published document set live
+// in the matching GitHub tag, rather than at nonexistent relative paths on the documentation site.
+function siteDocument(document, documents, tag) {
+  return readFileSync(join(HERE, document), 'utf8').split(/(```[\s\S]*?```)/g).map(part => {
+    if (part.startsWith('```')) return part
+    return part.replace(/(\[[^\]]*\]\()([^)\s]+)(\))/g, (whole, before, target, after) => {
+      if (/^(?:[a-z]+:|#|\/)/i.test(target)) return whole
+      const [path, fragment] = target.split('#')
+      const source = resolve(HERE, dirname(document), decodeURIComponent(path))
+      const repoPath = relative(HERE, source).replace(/\\/g, '/')
+      if (documents.includes(repoPath)) return whole
+      const kind = path.endsWith('/') ? 'tree' : 'blob'
+      const url = `https://github.com/antonihabek/Skynet/${kind}/${encodeURIComponent(tag)}/${repoPath.split('/').map(encodeURIComponent).join('/')}`
+      return `${before}${url}${fragment ? `#${fragment}` : ''}${after}`
+    })
+  }).join('')
+}
 
 function flag(name) {
   const index = process.argv.indexOf(name)
@@ -99,7 +117,7 @@ function main() {
     for (const document of documents) {
       const target = join(site, directory, document)
       mkdirSync(dirname(target), { recursive: true })
-      copyFileSync(join(HERE, document), target)
+      writeFileSync(target, siteDocument(document, documents, tag))
     }
   }
   // The README is the front page of every version, and directory indexes are Jekyll's.

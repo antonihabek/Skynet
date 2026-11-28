@@ -1,9 +1,12 @@
 # `drivers/schunk` — a SCHUNK EGU, EGK or EZU gripper over its module's web interface
 
-`DRY-COVERAGE-PLAN.md` item 12.E.9. SCHUNK's EGU, EGK and EZU electric grippers carry a fieldbus module (an HMS Anybus board) that serves a small **web interface** next to its fieldbus: two routes, `GET /adi/data.json`
-and `POST /adi/update.json`, over which a controller reads the gripper's status and writes its commands as two 16-byte frames. SCHUNK publish a client for it and a protocol simulator in one repository
-(`SCHUNK-SE-Co-KG/schunk_mechatronic_gripper`, GPL-3.0). This driver speaks that interface. It links nothing of the maker's: the wire was read out of both, `layout_check.py` **runs the maker's client** and
-holds this driver's bytes to it, and the live block runs the driver against **the maker's own simulator with the maker's own client reading the same module**: F118's rung 2. It is not a gripper.
+Connect SCHUNK EGU 60 and EGK 25 grippers through their controller interface. Integration checks use the vendor simulator and client.
+
+**Test stage:** `schunk`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/schunk` unless a command states another directory.
 
 ```bash
 make selftest          # 204 checks: the frames and every refusal, against a simulated module written here
@@ -13,7 +16,22 @@ make check-layout SCHUNK_PYTHON=/path/to/python SCHUNK_REPO=/path/to/schunk_mech
 make check-sim-docker  # all of it against the maker's own simulator and client, in a container
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -26,7 +44,7 @@ make check-sim-docker  # all of it against the maker's own simulator and client,
 | `live.py`, `sim/` | the live block, the substrate image (the maker's repository at a pinned commit, its two packages and `pytest`), and `sim/dummy_recorder.py`, the maker's own `main()` with one line that writes down each frame its simulator is handed |
 | `chaos.py` | the subject for `tools/faultproxy/chaos.py` |
 
-## The body
+### The body
 
 One prismatic joint, **`jaw`**, in metres (the module counts micrometres), from the module's own minimum position to its maximum, which **the module reports** (parameters `0x0600` and `0x0608`) and a configuration may
 narrow and never widen. It declares one control mode, **position**, a gripper end effector whose opening is the travel, and a base that is `fixed`. It is a Python driver (`drivers/python-host` runs it) and its tier
@@ -43,7 +61,7 @@ ceiling is Guest (§31.3).
 * **`simulator`** — **required**: nothing in the module says whether it is a simulation, and a bench run described as one costs a tier it could have had.
 * `limits` (narrower than the module's), `roles`, `rate_hz`, `http_timeout_ms`, `stale_ms`, `open_timeout_ms`. A key the driver does not read is refused, naming the keys it does.
 
-## What it refuses to bring up
+### What it refuses to bring up
 
 A **PROFINET** module (the maker's client reads the error byte at byte 12 of the input frame for every fieldbus, and the maker's own PROFINET dump has the code at byte 15: nothing here can say which is right, F249), a
 **Modbus RTU** module (this is the web interface and there is no serial port to open), a module that says it is **not ready** and holds no error, and a configuration that does not give the three required keys.
@@ -51,7 +69,7 @@ A **PROFINET** module (the maker's client reads the error byte at byte 12 of the
 **A module that reports an error opens with the stop latched.** The maker's simulator comes up in a fast stop (error `0xD9`, status bit 7) the way a real module does until its controller acknowledges it; `release_stop`
 is the maker's acknowledge and is **verified to have cleared the error**. Nothing here acknowledges anything by itself.
 
-## A command, and the stop
+### A command, and the stop
 
 **A command is the maker's handshake** (`Driver._send_cmd`): clear the control word, read the command-received toggle, write the command, wait for the toggle to flip, under a lock the stop also takes, and with the
 stop latch looked at **immediately before the command frame is written**, so a command is never written after a stop. The whole handshake is given **0.2 s** (the control loop waits for it; the contract's bound is a
@@ -63,7 +81,7 @@ writes nothing — what a stop does to a held workpiece, with grip force and pos
 
 Motions (`extension`, token `vendor.schunk.task`): `status`, `param name=…`, `move position=… [speed=…]`, `grip force=… [position=…] [velocity=…] [outward=1]`, `release`.
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -76,7 +94,7 @@ Motions (`extension`, token `vendor.schunk.task`): `status`, `param name=…`, `
 
 The substrate is **rung 2**: the maker's own simulator and the maker's own client are on the other end. The module's firmware, the motor and the jaw are not.
 
-## What running it found
+### What running it found
 
 * **F249 — the maker's client and the maker's own PROFINET dump disagree on where the error byte is.** The client reads byte 12 for every fieldbus; the simulator's PROFINET dump has `0xD9` in byte 15. Run through the
   maker's own getters that frame reads error `0x0`. The driver refuses a PROFINET module, and says why.
@@ -101,7 +119,7 @@ The substrate is **rung 2**: the maker's own simulator and the maker's own clien
   to reach them). Two older checks were vacuous (one passed on the previous sample, one accepted either of two refusals). And 24 seeds had been counted as killed because the release binary the last step runs
   had been deleted: an exit of 126 or 127 is now `invalid`.
 
-## What it cannot show
+### What it cannot show
 
 * **A gripper.** The jaw's dynamics, the grip force in newtons (the module takes a percentage of a rating this driver cannot see), a real workpiece, the motor's heat and the module's firmware are not reached. The
   maker's simulator moves a position register on a timer and is minimal on purpose.
@@ -109,3 +127,10 @@ The substrate is **rung 2**: the maker's own simulator and the maker's own clien
 * **A fault vocabulary.** The maker's repositories carry no table of error codes, so the fault word carries the module's own byte and `0xD9` is the only code with a name. `drivers/fault-vocabulary.json` has nothing to bind.
 * **An EZU, an EtherCAT module, or any size but the two the simulator offers.** The driver reads the module type and the travel from the module; the others are claimed from the maker's client.
 * **Timing.** One web request per control period over a LAN is a path for a Guest-tier driver at a few hertz (a web interface is how a controller configures a module, not how it servo-controls a jaw).
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.9. SCHUNK's EGU, EGK and EZU electric grippers carry a fieldbus module (an HMS Anybus board) that serves a small **web interface** next to its fieldbus: two routes, `GET /adi/data.json`
+and `POST /adi/update.json`, over which a controller reads the gripper's status and writes its commands as two 16-byte frames. SCHUNK publish a client for it and a protocol simulator in one repository
+(`SCHUNK-SE-Co-KG/schunk_mechatronic_gripper`, GPL-3.0). This driver speaks that interface. It links nothing of the maker's: the wire was read out of both, `layout_check.py` **runs the maker's client** and
+holds this driver's bytes to it, and the live block runs the driver against **the maker's own simulator with the maker's own client reading the same module**: F118's rung 2. It is not a gripper.

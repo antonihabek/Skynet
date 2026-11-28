@@ -1,9 +1,12 @@
 # skynet-moteus — mjbots moteus controllers over CAN-FD
 
-`DRY-COVERAGE-PLAN.md` item 12.E.10's third driver. One Skynet joint per [moteus](https://github.com/mjbots/moteus) servo controller, on one CAN-FD bus,
-joint-level, in position, velocity and torque with mixed per-joint modes. moteus is what mjbots's own quadruped and a good many research arms and legged
-robots are built from, and it is the first driver in the vcan CAN family that needs **CAN-FD**: a command and its query do not fit eight bytes, and the frame that
-asks for an answer has an identifier no 11-bit one holds.
+Connect mjbots moteus motor controllers over CAN-FD. Tests exercise register transactions, faults and stop behavior against simulated controllers.
+
+**Test stage:** `moteus`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/moteus` unless a command states another directory.
 
 ```bash
 make selftest                                      # the protocol, the simulated controllers and every refusal
@@ -14,11 +17,22 @@ make chaos                                         # the link-chaos contract, ac
 make faultvocab                                    # the fault-vocabulary contract: the mode and fault registers through the bridge
 ```
 
-The driver is Python (the register protocol is arithmetic over byte strings and `socket` is stdlib) and runs under `drivers/python-host`. The bus underneath is the
-CANopen driver's (`skynet_canopen.bus`, imported rather than rewritten: its loopback carries any frame, and a socket that speaks FD is `skynet_moteus.bus`), so
-`models.json` stages both packages onto the robot.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## What is configured, and what has no default
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is configured, and what has no default
 
 ```json
 {
@@ -44,7 +58,7 @@ CANopen driver's (`skynet_canopen.bus`, imported rather than rewritten: its loop
 * `max_torque_nm` is a ceiling written with every command; left out, each controller's own.
 * `limits` (radians, per joint) may narrow a travel and never widen it.
 
-## What it reads, and what it will not invent
+### What it reads, and what it will not invent
 
 **Health is the mode register and the fault register together.** Mode 1 carries a fault code (32 to 50); mode 11 is the watchdog having run out; non-zero codes 96 to
 105 in position mode are *which function is limiting the output* and not faults. In a session only *position* is the mode this driver put an axis in, so anything else —
@@ -62,7 +76,7 @@ controller with neither bound is a continuous joint. A controller that does not 
 **Homing is read, not claimed.** The home state is 0 *relative only*, 1 *rotor*, 2 *output*; only the last is a position referenced to the output shaft and reads as
 homed. Anything else reads as pending, and the OS refuses to command a body whose positions are not trustworthy.
 
-## The stop
+### The stop
 
 `emergency_stop` writes the operator's stop mode to every controller and latches; commands are refused while it stands. From `zero_velocity` and `brake` the firmware
 switches straight to another mode (`ISR_MaybeChangeMode`, read for this driver: the motor driver is never off in between), so `release_stop` clears the latch and the next
@@ -70,7 +84,7 @@ command takes the axes back with no interval in which they are limp. From `stopp
 that would drop a loaded joint and report a clean return, so it is ENOSYS there and the session is renewed over axes a person has looked at (the Piper and ODrive precedent).
 `close` sends nothing: a driver that stops talking leaves each controller to the fallback its owner configured.
 
-## Where it stops
+### Where it stops
 
 | Claim | Standing |
 |---|---|
@@ -85,3 +99,16 @@ that would drop a loaded joint and report a clean return, so it is ENOSYS there 
 `make check-layout` reads mjbots's repository at the pin in `layout_check.py` and runs the maker's own Python client (its transports' third-party imports stubbed, which it
 says) to hold every byte this driver sends and every conversion it makes to the maker's. It found that the register reference lists the limiting codes 96 to 103 and the
 firmware sends 104 and 105 too (F285).
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.10's third driver. One Skynet joint per [moteus](https://github.com/mjbots/moteus) servo controller, on one CAN-FD bus,
+joint-level, in position, velocity and torque with mixed per-joint modes. moteus is what mjbots's own quadruped and a good many research arms and legged
+robots are built from, and it is the first driver in the vcan CAN family that needs **CAN-FD**: a command and its query do not fit eight bytes, and the frame that
+asks for an answer has an identifier no 11-bit one holds.
+
+
+
+The driver is Python (the register protocol is arithmetic over byte strings and `socket` is stdlib) and runs under `drivers/python-host`. The bus underneath is the
+CANopen driver's (`skynet_canopen.bus`, imported rather than rewritten: its loopback carries any frame, and a socket that speaks FD is `skynet_moteus.bus`), so
+`models.json` stages both packages onto the robot.

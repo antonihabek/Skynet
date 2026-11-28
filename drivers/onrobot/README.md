@@ -1,11 +1,12 @@
 # `drivers/onrobot` — an OnRobot RG2, RG6, 2FG7 or 2FG14 gripper over Modbus TCP or Modbus RTU
 
-`DRY-COVERAGE-PLAN.md` item 12.E.8. OnRobot's RG2 and RG6 (two fingers on a lever, one actuator) and 2FG7 and 2FG14 (two parallel fingers on a linear axis) are reached two ways: **Modbus TCP** to the Compute Box
-(port 502, the tool addressed by a unit id) or **Modbus RTU** on the tool's own RS-485 (8E1, the same unit id). OnRobot publish **no register table** and no simulator. They publish a closed client library,
-`libonrobot_tool_api` 1.2.0 (BSD-3-Clause, with its headers and documentation) as two `.deb` packages on GitHub, and this driver links none of it: **the registers were read off that library by running it**, against a
-Modbus server that logs every request and answers from a table the experiment sets, one register at a time (`frames.py` says so, `layout_check.py` repeats the experiments). The gripper on the other end of the line is
-written in this repository. It is not a gripper, and nothing the maker has written is on the other end of the line, but the maker's own client is **run** against it, so the stage is **beta** at F118's rung 3: an
-independent implementation of the client side, not the maker's controller software and not the maker's simulator.
+Connect OnRobot RG2, RG6, 2FG7 and 2FG14 grippers. Tests compare the protocol with the vendor client and exercise a simulated gripper.
+
+**Test stage:** `onrobot`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/onrobot` unless a command states another directory.
 
 ```bash
 make selftest          # 623 checks: the register map, the Modbus frames, every refusal, the exchange cycle, the stop, the faults, the motions and the line, against a simulated gripper (TCP, and RTU on a pseudo-terminal; needs Linux)
@@ -18,7 +19,22 @@ make faultvocab        # the status bits the maker's library names, injected and
 make check-oracle-docker   # all of the maker's-client half in a container that fetches the packages and builds the oracle at ONROBOT_RELEASE (the nightly runs it at 1.2.0 and at `latest`)
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -34,7 +50,7 @@ make check-oracle-docker   # all of the maker's-client half in a container that 
 | `sim/fetch.sh`, `sim/build.sh`, `sim/oracle.cpp` | fetch the maker's packages (sha-pinned at 1.2.0), build the oracle: a process that takes `<model> <port> <call>…` and drives the maker's client against a Modbus server |
 | `sim/Dockerfile`, `sim/run-oracle.sh` | the same in a container, for the nightly |
 
-## The body
+### The body
 
 One prismatic joint, **`jaw`**: the opening between the fingertips in metres. For an RG it is the maker's *task aperture*, the width at the fitted fingertips (fingertip offset included); for a 2FG it is the external width.
 It takes a position, one control mode, and its tier ceiling is Guest (§31.3).
@@ -53,7 +69,7 @@ It takes a position, one control mode, and its tier ceiling is Guest (§31.3).
   for an RG, which has neither a speed command nor a budget.
 * **`stop_mode`** (only `stop`) and **`simulator`** — **required**. `rate_hz`, `timeout_ms`, `stale_ms`, `open_timeout_ms`, `roles`. A key the driver does not read is refused, naming the keys it does.
 
-## The stop
+### The stop
 
 `stop_mode` accepts only `stop`: the maker's own stop (an RG's control word 40, a 2FG's type 3), the only one the library offers. **What it does to a held workpiece is the maker's and was not measured** (its documentation
 says to support the workpiece before stopping or releasing a grip). It is a **software stop**: the gripper's safety circuit is a switch the integrator wires, and there is none on this wire.
@@ -63,14 +79,14 @@ says to support the workpiece before stopping or releasing a grip). It is a **so
 line was doing**: a command that ran out of time waiting for the line while the stop was being written is `EPERM`, the stop's, and not `EIO`, a dead line's. `release_stop` clears the latch only after a reading shows
 the jaw not moving after the stop was written.
 
-## One cycle
+### One cycle
 
 An RG: one read of the 20-register state block at 258. A 2FG: the state block at 256, the device's own limits at 259 and the supply budget at 1028. A 2FG's supply budget is told to the gripper at open and read back, and
 **told again whenever the line has been dead**, because the maker's firmware gives it back to 14 W at every power cycle and the force ceiling goes with it. `write_command` validates the grip as the maker's library does
 before it writes (the same accept, the same refuse, the same rounding), makes one write of the control block, and is bounded by a quarter of a second *including the wait for the line*. A close writes nothing: the
 gripper keeps its last target.
 
-## Faults
+### Faults
 
 The maker's library names the bits and publishes **no table of what any value means** (`fault-vocabulary.json`, `onrobot`): an RG's five safety bits (switch 1 and 2 pushed and triggered, the safety DC error), its
 three-bit error code, and a 2FG's not-calibrated and linear-sensor-error bits. **Fail closed**: any of them is `FAULT` with `DEGRADED`, commands are refused, and the maker's library has no call that clears one (a person's
@@ -79,7 +95,7 @@ driver does not calibrate it.
 
 Motions (`extension`, token `vendor.onrobot.task`): `status` and `move width=<m> [timeout]`.
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -95,7 +111,7 @@ random state blocks (and the signed and unsigned edges of every register) decode
 same accept or refuse and the same registers; the stop; the supply budget; and the two together, the maker's client moving the simulated gripper while this driver reads where it went, and this driver moving it while the
 maker's client reads where it went.
 
-## What running it found
+### What running it found
 
 * **F300 — the maker's client writes a force of zero for any force under 0.05 N** (an RG told to close "with no force" is sent a register of zero), and this driver refuses it
   (`force_n` is above zero). Pinned in `layout_check.py` as the one difference there is.
@@ -106,7 +122,7 @@ maker's client reads where it went.
 * **The stop and a line timeout were told apart by a race** (the same defect as Inspire's): a command that ran out of time waiting for the line while the stop was being written was `EIO` or `EPERM` by whichever thread got
   the lock first. The latch decides now; both drivers have a deterministic check.
 
-## What it cannot show, and the assumptions it makes
+### What it cannot show, and the assumptions it makes
 
 * **A gripper.** The finger dynamics, the force a closing finger develops (a closing finger stops at an object's width at once), what a real gripper does with a command while its safety input is open (the simulation
   takes it), and what an RG's undocumented state registers hold (they read zero) are not reached. The simulated gripper is accepted by the library's identity checks because it was made to be (F15).
@@ -115,3 +131,12 @@ maker's client reads where it went.
   is a gripper this driver would read wrongly, with the identity check the only guard.
 * **The 3FG15 and 3FG25** are refused by name. **The gripper's own safety circuit** is not read as a stop (see `fault-vocabulary.json`).
 * **Timing.** The 80 ms transaction and the 20 Hz period are this driver's own; the maker gives neither.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.8. OnRobot's RG2 and RG6 (two fingers on a lever, one actuator) and 2FG7 and 2FG14 (two parallel fingers on a linear axis) are reached two ways: **Modbus TCP** to the Compute Box
+(port 502, the tool addressed by a unit id) or **Modbus RTU** on the tool's own RS-485 (8E1, the same unit id). OnRobot publish **no register table** and no simulator. They publish a closed client library,
+`libonrobot_tool_api` 1.2.0 (BSD-3-Clause, with its headers and documentation) as two `.deb` packages on GitHub, and this driver links none of it: **the registers were read off that library by running it**, against a
+Modbus server that logs every request and answers from a table the experiment sets, one register at a time (`frames.py` says so, `layout_check.py` repeats the experiments). The gripper on the other end of the line is
+written in this repository. It is not a gripper, and nothing the maker has written is on the other end of the line, but the maker's own client is **run** against it, so the stage is **beta** at F118's rung 3: an
+independent implementation of the client side, not the maker's controller software and not the maker's simulator.

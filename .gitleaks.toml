@@ -1,0 +1,29 @@
+title = "Skynet OS secret scanning"
+
+[extend]
+useDefault = true
+
+# Public verification vectors are not credentials. Restrict exceptions to both the exact source
+# paths and the matching public-key field; private keys and other fields remain subject to scanning.
+[[rules]]
+id = "generic-api-key"
+  [[rules.allowlists]]
+  description = "Public device keys in the frozen birth-certificate vectors"
+  condition = "AND"
+  paths = ['''^(corpus/birth/certificate\.json|crates/skynetd-io/src/birth_vector\.rs|tools/corpus-gen/generate\.ts)$''']
+  regexTarget = "match"
+  regexes = ['''device_key["']?\s*:\s*["'][a-fA-F0-9]{64}''', '''DEVICE_KEY\s*=\s*'[a-fA-F0-9]{64}''']
+
+  [[rules.allowlists]]
+  description = "A Go function name followed by a corpus dispatch route"
+  condition = "AND"
+  paths = ['''^editions/go/internal/contracts/dispatch\.go$''']
+  regexTarget = "match"
+  regexes = ['''admissionTokens,\s*"[a-z]+/[a-z]+"''']
+
+  [[rules.allowlists]]
+  description = "The literal illustrative token following a warning about shell history"
+  condition = "AND"
+  paths = ['''^tools/corpus-gen/generate\.ts$''']
+  regexTarget = "match"
+  regexes = ['''credential in a shell history\.',\s*'skd_abcdef0123456789''']

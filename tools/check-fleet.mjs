@@ -259,7 +259,7 @@ if (!Array.isArray(controls) || controls.length < 3) {
 
 // 5 — the prose.
 const SENTENCE = /(\d+) public robot descriptions? of (\d+) robots?[^.]*?(\d+) (?:robots? )?through (?:the )?conformance and the kernel loop/
-for (const path of ['docs/status.md', 'README.md']) {
+for (const path of ['docs/status.md', 'fleet/README.md']) {
   const found = read(path).replace(/\s+/g, ' ').match(SENTENCE)
   if (!found) {
     fail(`${path} does not state the fleet's figures in the sentence this check reads (${SENTENCE})`)

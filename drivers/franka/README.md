@@ -1,9 +1,12 @@
 # skynet-franka — a Franka Robotics arm over the Franka Control Interface
 
-`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this driver its substrate as *"protocol fake from public
-docs"*, its dry-verifiable column as *"encoding, state machine"*, and its **not** dry-verifiable
-column as *"1 kHz torque, which is its entire claim"*. All three of those are exactly right and this
-file is about the first one, because it is the row where the honesty is hardest to keep.
+Connect a Franka Robotics arm through the Franka Control Interface. Tests cover wire encoding and state transitions, with an independent simulated server for integration checks.
+
+**Test stage:** `franka`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/franka` unless a command states another directory.
 
 ```bash
 make selftest       # the wire, the state machine and every refusal. Needs python3 and nothing else
@@ -12,7 +15,22 @@ make check-layout FRANKA_COMMON=<a libfranka-common checkout>   # the one that m
 make check-franka-sim FRANKA_SIM=<a franka-sim virtualenv>      # against a server nobody here wrote
 ```
 
-## The problem this row has that the others did not
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The problem this row has that the others did not
 
 Every other driver here was measured against somebody else's software. `drivers/ur_rtde` was written
 byte by byte against URSim — Universal Robots' own controller in a container — and three of its
@@ -27,7 +45,7 @@ same hand that wrote the client — and `DRY-COVERAGE-PLAN.md` F15 says exactly 
 > a protocol transcribed from memory and tested against a fake written from the same memory proves
 > that two copies of one misunderstanding agree.
 
-## Against franka-sim, which somebody else wrote
+### Against franka-sim, which somebody else wrote
 
 Since 2026-09-24 there is a second counterpart, and it is not this repository's (Phase 8, item 8.2,
 F120). [`franka-sim`](https://pypi.org/project/franka-sim/) — Apache-2.0, a third party's — serves
@@ -49,7 +67,7 @@ command stream. On a Control box each is a reflex that stops the arm. That is §
 capping Python at guest, measured rather than argued (F124), and it is why the Rust port is the one a
 Host-tier Franka would run.
 
-## What is done about it
+### What is done about it
 
 **The layout is not transcribed.** Franka Robotics publishes `research_interface/robot/rbk_types.h`
 and `service_types.h` under Apache-2.0 — the actual structs the actual Control box sends.
@@ -77,7 +95,7 @@ the bit this driver reads, that `StopMove` stops within any particular time. `fr
 that to what an independent reading of the protocol agrees with — which is more than one reading
 agreeing with itself, and still not a Control box.
 
-## Where it stops, and why the stopping point is the interesting part
+### Where it stops, and why the stopping point is the interesting part
 
 | | |
 |---|---|
@@ -86,7 +104,7 @@ agreeing with itself, and still not a Control box.
 | **`rhal.command.latency`, `rhal.state.rate`** | **The whole of Franka's claim.** `libfranka` is a 1 kHz torque loop; a driver that misses a tick is told so by the robot, in `control_command_success_rate`, and nothing in this repository can measure that against a Python bridge over a pipe (§31.3 caps Python at guest for this reason). The fake streams at a *nominal* 1 kHz from a Python thread, which exercises latest-wins reads and a message id that advances, and measures nothing about timing |
 | **`safety.estop.latency`** | Franka's stop is a button wired into the Control box. This driver sends `StopMove`, which is the software path; the hardware path is not this driver's and cannot be |
 
-## What a bad link does
+### What a bad link does
 
 `make chaos` asks the link-chaos contract (`tools/faultproxy/chaos.py`, DRY-COVERAGE-PLAN.md item 12.C.4) six questions of the driver against a link that goes wrong: is every call bounded, does the stop
 return at once, is an outage reported, does the driver recover, is an OK read fresh, and does the robot act on its commands once the link is back. The FCI's state stream goes to *a UDP port the driver
@@ -101,7 +119,7 @@ no more than a fifth of a second, is `EIO`, and is `OK` again when the stream fl
 waits, staleness and stop path, and nothing about a Control box. The fake moves the arm the instant it is commanded, so the contract's *fresh* question, which divides how far a reading is behind the arm by how
 fast the arm moves, cannot fail here (a lag cannot exceed a pose change over a speed of 3 rad/s); *outage reported* is the question that has something to say about this driver.
 
-## Three places the FCI's shape and §24's disagree
+### Three places the FCI's shape and §24's disagree
 
 **A Franka is commanded only while a motion is running.** The UDP stream carries a `RobotCommand`
 every tick and the box reads the field belonging to the motion generator that `Move` started; outside
@@ -118,7 +136,7 @@ drive at open and erased the fault that said why the robot stopped. The same rul
 from the start: a faulted arm refuses commands, and `AutomaticErrorRecovery` is something an operator
 asks for.
 
-## What the descriptor declares, and what it will not
+### What the descriptor declares, and what it will not
 
 Joint **travel** is declared: it is a kinematic fact about the arm, published by the vendor, and
 §5.2 asks for it. The **velocity and torque ratings are declared too**, transcribed from Franka's
@@ -130,7 +148,7 @@ out is the hardware stop: Franka's is a button on the Control box this driver ca
 `effort_nm` is one of the few places in this repository where §24's array is a **measurement** rather
 than NaN: a Franka reports link-side torque per joint, and the driver passes it through.
 
-## What it makes of the maker's codes
+### What it makes of the maker's codes
 
 Two things are read: the 41 error flags and the robot mode. Any set error flag is a fault, and the fault word is the lowest one's index, one-based. The
 mode decides the rest: idle and move are healthy; reflex, guiding, automatic error recovery and `kOther` are FAULT and DEGRADED and commands are refused (the Control
@@ -139,3 +157,10 @@ names and the seven modes are Franka's own, generated from `libfranka-common`.
 
 The table is `drivers/fault-vocabulary.json` and `make faultvocab` holds this driver to it (`tools/fault-vocab/`,
 `DRY-COVERAGE-PLAN.md` item 12.C.6). It says what the driver *does* with a code — never what the code means on the robot in front of you.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this driver its substrate as *"protocol fake from public
+docs"*, its dry-verifiable column as *"encoding, state machine"*, and its **not** dry-verifiable
+column as *"1 kHz torque, which is its entire claim"*. All three of those are exactly right and this
+file is about the first one, because it is the row where the honesty is hardest to keep.

@@ -7,7 +7,7 @@ works on it.
 
 ## Find the driver for your robot
 
-- **[The list on the front page](../README.md#supported-robots)** — every robot with a driver, its
+- **[Supported robots](../docs/supported-robots.md)** — every robot with a driver, its
   stage and what it was tested against.
 - **[docs/robot-support.md](../docs/robot-support.md)** — the same list with the evidence behind each
   row and what each driver has not shown.

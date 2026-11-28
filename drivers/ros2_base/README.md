@@ -1,13 +1,12 @@
 # skynet-ros2-base — a ROS 2 mobile base over its velocity-command and odometry topics
 
-`DRY-COVERAGE-PLAN.md` item 12.E.3. One driver for the class of bases whose ROS 2 interface is the one every wheeled-base stack has settled on: a velocity command in
-(`geometry_msgs/Twist`, or `TwistStamped` since Jazzy's `diff_drive_controller`) and `nav_msgs/Odometry` out. That is Clearpath's Husky and Jackal, TurtleBot 3 and 4, iRobot's Create 3,
-AgileX's bases, Hello Robot's Stretch base, PAL's TIAGo base, and anything built on `ros2_control`'s `diff_drive_controller` or `mecanum_drive_controller`.
-**It measures none of those as robots.** It was held against `ros2_control`'s own controller on mock hardware, and against two makers' own simulations (ROBOTIS's TurtleBot3 and iRobot's Create 3);
-the rest is the claim that the other bases speak the same two topics, and that is a claim from the documentation of each, not a measurement.
+Connect ROS 2 mobile bases through velocity commands and odometry. Tests use diff-drive controllers and the makers' simulations for supported bases.
 
-It is a Python driver (`drivers/python-host` runs it) because it is `rclpy`, which is a Python library, and its tier ceiling is Guest (§31.3): a base reached over DDS from a Python
-process was never going to be a real-time path.
+**Test stage:** `ros2_base`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/ros2_base` unless a command states another directory.
 
 ```
 make selftest          the configuration, the graph it will and will not open on, the state, the motions and the stop,
@@ -23,7 +22,22 @@ make chaos-docker      the link-chaos contract (item 12.C.4) against ros2_contro
                        container's loopback (`--cap-add NET_ADMIN`), the driver's DDS made to use UDP, the truth read through shared memory
 ```
 
-## The body
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The body
 
 No joints the OS can see (`dof: 0`), `base: "wheeled"` (or `"tracked"`, the operator's word), so `write_command` refuses and the base is moved by named motions under
 `vendor.ros2.base` (§84.1), the way `drivers/pudu` and `drivers/mavlink` are:
@@ -40,7 +54,7 @@ decision, and a velocity past either is refused, never clipped. Everything else 
 (`base_link`, for stamped commands), `domain_id`, `command_period_s` (0.05), `stale_after_s` (1.0), `open_wait_s` (5), `stop_settle_s` (3), `rest_tolerance` (0.01 m/s and rad/s). A key the driver does not
 read is refused, naming the keys it does.
 
-## What a ROS 2 base makes true, and what the driver does about it
+### What a ROS 2 base makes true, and what the driver does about it
 
 Each of these is something nothing in the graph will say, and each is held by a check.
 
@@ -60,7 +74,7 @@ Each of these is something nothing in the graph will say, and each is held by a 
   base told to stop that the odometry still shows moving `stop_settle_s` later reads **FAULT**, which nothing else in the state would say. ROS 2 defines no fault vocabulary for a base, so the fault
   word is 0 and `drivers/fault-vocabulary.json` says why.
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -80,7 +94,7 @@ The Create 3's adds the maker's own safety layer: the topic the driver publishes
 `RclpyTransport` (`transport.py`) is the one module that imports ROS, and so the one part of the driver the offline suite never runs: it is held by `live.py` alone, and the seeding campaign,
 which cannot drive a container, does not seed it beyond the one control (the odometry queue depth). That is a gap, and it is stated here and in `docs/robot-support.md`.
 
-## What running it found
+### What running it found
 
 * **F235 — the substrate's mock hardware does not integrate a velocity into a position unless it is told to.** `mock_components/GenericSystem` echoes a velocity command back as the velocity *state*, and
   `diff_drive_controller` (with `open_loop: false`, which is its default) takes its odometry from the wheels' *positions*: so the odometry stayed at the origin through every motion and the driver
@@ -98,7 +112,7 @@ which cannot drive a container, does not seed it beyond the one control (the odo
   and a blind odometry in one period end as a blind stream and not as the stop; a fault remembered after the base is at rest (the base the test moved afterwards had stopped again before it was read).
   Each is a test now, and all six are noticed.
 
-## What it cannot show
+### What it cannot show
 
 * **A base on a floor.** The hardware is `mock_components/GenericSystem`: never late, never stalled, no inertia, no wheel slip. What is measured is the arithmetic of the driver and the controller and the
   behaviour of the graph, not a motor, a battery, a bumper or a floor. Layers 6, 7, 9 and 10 stay unreached.
@@ -108,3 +122,14 @@ which cannot drive a container, does not seed it beyond the one control (the odo
 * **Navigation.** No `goto`: odometry drifts, the driver has no map, and a goal-seeking loop on dead reckoning with no obstacle information would be a motion the operator did not ask for. Nav2 is a
   separate driver, if it is ever one.
 * **The base's own safety.** Bumpers, cliff sensors, the e-stop chain and a hardware command timeout are the base's. The driver's stop is a zero twist on a topic.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.3. One driver for the class of bases whose ROS 2 interface is the one every wheeled-base stack has settled on: a velocity command in
+(`geometry_msgs/Twist`, or `TwistStamped` since Jazzy's `diff_drive_controller`) and `nav_msgs/Odometry` out. That is Clearpath's Husky and Jackal, TurtleBot 3 and 4, iRobot's Create 3,
+AgileX's bases, Hello Robot's Stretch base, PAL's TIAGo base, and anything built on `ros2_control`'s `diff_drive_controller` or `mecanum_drive_controller`.
+**It measures none of those as robots.** It was held against `ros2_control`'s own controller on mock hardware, and against two makers' own simulations (ROBOTIS's TurtleBot3 and iRobot's Create 3);
+the rest is the claim that the other bases speak the same two topics, and that is a claim from the documentation of each, not a measurement.
+
+It is a Python driver (`drivers/python-host` runs it) because it is `rclpy`, which is a Python library, and its tier ceiling is Guest (§31.3): a base reached over DDS from a Python
+process was never going to be a real-time path.

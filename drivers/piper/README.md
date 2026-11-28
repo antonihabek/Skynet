@@ -1,9 +1,12 @@
 # skynet-piper — an AgileX Piper arm over CAN
 
-`DRY-COVERAGE-PLAN.md` item 12.E.10 asks for the vcan CAN family — Piper, ARX, Allegro,
-ODrive, VESC, moteus — and this is its second driver and the first arm in it: a Piper's six
-revolute joints and, if the operator declares one, its gripper, as one Skynet body over the
-maker's own CAN protocol on one bus, joint-level, in position.
+Connect an AgileX Piper arm through its CAN interface. Tests use simulated devices and virtual CAN buses; physical arm behavior remains unmeasured.
+
+**Test stage:** `piper`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/piper` unless a command states another directory.
 
 ```sh
 make check         # the suite, then `skynet driver check` through the real ABI
@@ -15,12 +18,22 @@ make chaos         # the link-chaos contract: the bridge on one vcan, the arm on
 make faultvocab    # the fault-vocabulary contract: the maker's arm statuses, error bits and driver bits
 ```
 
-The driver is Python and runs under `drivers/python-host`; the bus underneath is the
-CANopen driver's (`skynet_canopen.bus`, imported rather than rewritten, its package staged
-beside this one), and the arm is a simulated one written here — first on an in-process bus,
-then on a kernel `vcan`.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## The wire, and why this driver trusts it
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The wire, and why this driver trusts it
 
 Eleven-bit identifiers, eight-byte frames, **big-endian** throughout (the reverse of the
 other CAN drivers here), one megabit. The arm *broadcasts*: once powered it sends its
@@ -44,7 +57,7 @@ F284: the motor-enable message class documents `0xFF` as "all motors", the inter
 documents `7` as "all", and `EnablePiper` is `EnableArm(7)`; this driver enables joints 1
 to 6 by name and the gripper by its own number, which means the same on either reading).
 
-## What it reads, and what it will not invent
+### What it reads, and what it will not invent
 
 **Health is the status frame and the drivers' reports together.** The arm status (sixteen
 values), the error word (a joint's angle-limit and communication bits) and every driver's
@@ -102,7 +115,7 @@ velocity or torque command in the CAN control mode this driver speaks (the MIT m
 carry them, with gains the operator chooses, and is not built). A command in another mode
 is refused.
 
-## Where it stops
+### Where it stops
 
 | Claim | Standing |
 |---|---|
@@ -119,3 +132,17 @@ the CANopen driver is this repository's own. `make check`, `make check-vcan`, `m
 and `make faultvocab` need nothing beyond Python and (for the kernel-bus ones) a kernel that
 will hand out a CAN socket; `make check-layout` needs the SDK checkout and Python's
 `python-can`, which is the SDK's one dependency.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.10 asks for the vcan CAN family — Piper, ARX, Allegro,
+ODrive, VESC, moteus — and this is its second driver and the first arm in it: a Piper's six
+revolute joints and, if the operator declares one, its gripper, as one Skynet body over the
+maker's own CAN protocol on one bus, joint-level, in position.
+
+
+
+The driver is Python and runs under `drivers/python-host`; the bus underneath is the
+CANopen driver's (`skynet_canopen.bus`, imported rather than rewritten, its package staged
+beside this one), and the arm is a simulated one written here — first on an in-process bus,
+then on a kernel `vcan`.

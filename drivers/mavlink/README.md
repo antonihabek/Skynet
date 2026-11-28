@@ -1,18 +1,12 @@
 # `drivers/mavlink` — an ArduPilot or PX4 vehicle over MAVLink
 
-`DRY-COVERAGE-PLAN.md` Phase 11 item 11.1. Multirotors, fixed wings and ground vehicles were a class of robot
-this tree had no driver for: the fleet sweep found four aerial descriptions and refused all four (*"the file has
-no joint a servo could drive"*), and the plan's only aerial sentence was that. But the class has the best
-counterpart any class has. **ArduPilot's flight code builds for x86** — `arducopter`, `ardurover`, `arduplane`,
-`ardusub` — with the board's physics and sensors simulated and everything above the hardware abstraction layer
-the vehicle's own: the same parameter tree, arming checks, EKF, failsafes and MAVLink stack that fly. So this
-driver is measured against the code that runs on the flight controller, which is F118's rung 1, and its codec
-against the reference MAVLink implementation.
+Connect ArduPilot and PX4 vehicles through MAVLink. Supported vehicle classes include aircraft, rovers, boats and submarines; integration evidence comes from software flight stacks.
 
-Item 12.E.1 added the other autopilot. **PX4 publishes the same thing**: `px4io/px4-sitl-sih`, its flight stack with the physics simulated
-in-process, as an image. It speaks the same protocol with a different vocabulary — a packed mode word, parameters that arrive as bytes, a takeoff
-above sea level, a velocity that is a stream — so the bridge's autopilot-specific half moved into `motions.py` (a change shown first to leave every
-ArduPilot check, offline and against the firmware, as it was) and PX4 is the second motion set. See *PX4* below for what differs and what it found.
+**Test stage:** `mavlink`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/mavlink` unless a command states another directory.
 
 ```bash
 make selftest          # the wire, the frames and every refusal, against a simulated vehicle (ArduPilot's and PX4's; it prints its count)
@@ -23,7 +17,22 @@ make check-px4-docker  # and against PX4's own: a multirotor, a fixed wing and a
 make chaos             # the driver's UDP link to a simulated vehicle through a relay that delays, drops, duplicates, reorders, truncates and corrupts
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -37,7 +46,7 @@ make chaos             # the driver's UDP link to a simulated vehicle through a 
 | `live.py` | the driver against the firmware, with the reference reading the same vehicle |
 | `sim/` | the image that builds ArduPilot's SITL at a pinned commit, and the script `make check-sim-docker` runs in it |
 
-## The evidence, and why it is not one fake agreeing with one driver
+### The evidence, and why it is not one fake agreeing with one driver
 
 Four measurements, and they fail in different ways.
 
@@ -63,7 +72,7 @@ Four measurements, and they fail in different ways.
 * **Conformance** — `skynet driver check` through the real ABI, against the simulated vehicle and against the
   firmware's multirotor, rover and fixed wing: 34 passed each, guest.
 
-## What is read off the vehicle
+### What is read off the vehicle
 
 | From | Used for |
 |---|---|
@@ -80,7 +89,7 @@ The pose is NaN, not zeros, until the EKF has one (a rover takes about half a mi
 stops arriving goes back to NaN with the state degraded: a vehicle that is not localised must not read as one that
 is at the origin.
 
-## What it makes of the vehicle's own state
+### What it makes of the vehicle's own state
 
 The heartbeat's `system_status` (`MAV_STATE`) is the autopilot's account of what it is doing, and the one place a failsafe shows. It was read for three
 of its nine values, as FAULT alone — which §27 does not read (its `rhal` condition leaves `present` on DEGRADED), so a vehicle flying its own failsafe read as
@@ -96,7 +105,7 @@ nothing but `status` and `param` is. `drivers/fault-vocabulary.json` states this
 simulated vehicle (`tools/fault-vocab/`, `DRY-COVERAGE-PLAN.md` item 12.C.6). It says what the driver does with a state, never which one a real firmware reports when:
 no firmware here was made to report CRITICAL or EMERGENCY.
 
-## What it refuses to bring up
+### What it refuses to bring up
 
 * **A link with no vehicle**, and **a link with two**, unless `system_id` names one: a driver that picked would
   command whichever vehicle spoke first.
@@ -114,7 +123,7 @@ no firmware here was made to report CRITICAL or EMERGENCY.
 At `open()` it **changes nothing on the vehicle**: it asks for telemetry rates (a per-link setting the vehicle
 forgets) and reads parameters. It never writes one, and the suite requires that no `PARAM_SET` is ever sent.
 
-## The motions, under `vendor.mavlink.task`
+### The motions, under `vendor.mavlink.task`
 
 Command-level (§59.2): the flight controller owns every servo loop, the kernel never sees these commands, and
 Guest is the ceiling. The descriptor declares zero joints, an `aerial` or `wheeled` base, and these motions
@@ -136,7 +145,7 @@ Guest is the ceiling. The descriptor declares zero joints, an `aerial` or `wheel
 A setpoint sent to a disarmed vehicle, or to one that is not in guided, is **ignored by the firmware without a word**.
 The driver checks both before sending and says so.
 
-## The stop
+### The stop
 
 `emergency_stop` latches, then puts the vehicle in the mode that stops it: BRAKE on a multirotor (LOITER if BRAKE
 will not engage), HOLD on a rover or a boat, LOITER on a fixed wing — which circles, because a wing cannot stand still.
@@ -151,7 +160,7 @@ session commanded braked, and changes nothing on one it only watched.
 A **submarine's** stop is the mode its configuration names, and it also sends neutral sticks at once and with every resend: the vehicle keeps the last stick it was given for about three
 seconds (measured: it held its speed for 2.4 s), so a stop that changed the mode and left the sticks would be seconds of thrust after the latch.
 
-## Findings
+### Findings
 
 * **F178 — §5 has no base kind for water** (carried by §97). The firmware builds a boat and a submarine; the
   driver refused both by name because calling a hull `wheeled` or leaving the kind out would each be wrong, in
@@ -169,7 +178,7 @@ seconds (measured: it held its speed for 2.4 s), so a stop that changed the mode
 * **A parameter name longer than sixteen bytes crashed the encoder** and would have taken the extension down
   with it. Found by the selftest; it is `EINVAL` now, and any request that does not fit the wire is.
 
-## PX4 (item 12.E.1) — what differs, what it found, and how far it has been measured
+### PX4 (item 12.E.1) — what differs, what it found, and how far it has been measured
 
 A multirotor, a fixed wing and a ground rover running PX4 are driven by the second motion set in `skynet_mavlink/motions.py`. Each difference below was
 read off PX4's own SIH image first (`px4io/px4-sitl-sih`, pinned by digest in `sim/run-px4.sh`) and is held by a check in `selftest.py`'s PX4 section.
@@ -203,7 +212,7 @@ Repeating the block, and then repeating it under loss, found three more things, 
 
 One finding was in the parameter decoder: PX4 copies an integer's four bytes into the float field, and the driver read them through a Python float, which refused a value whose bytes are a NaN (a signed `-1` is `0xFFFFFFFF`) and would quiet a signalling one. It reads the four bytes as they came now, held by `-1`, `-6000000` (a signalling NaN) and `2147483647`.
 
-## ArduSub (item 12.E.4) — what differs, what it found, and how far it has been measured
+### ArduSub (item 12.E.4) — what differs, what it found, and how far it has been measured
 
 A submarine or ROV running ArduSub (`MAV_TYPE_SUBMARINE`) is driven by `ArdusubMotions`. Each difference was read out of ArduSub's own source at the pinned commit (`dbe79216`:
 `ArduSub/joystick.cpp`, `mode_guided.cpp`, `mode_surface.cpp`, `failsafe.cpp`, `defines.h`) and then held against the firmware, which was built here and run in `sim/run-sim.sh`.
@@ -237,7 +246,7 @@ Two findings, and one limit:
 * **Not found, but recorded:** a submarine that was opened within five seconds of boot is refused a motion by the driver's own failsafe class (CRITICAL), and arm among them; the firmware's pilot-input failsafe
   (`FS_PILOT_INPUT`, disarm by default) never fired in ten armed seconds with no sticks at all.
 
-## What it cannot show
+### What it cannot show
 
 * **A flight controller.** SITL is the firmware on a simulated board: no sensor noise or failure, no vibration,
   no motors, no radio, no real battery. The descriptor declares `simulator: true` because the firmware says
@@ -253,3 +262,19 @@ Two findings, and one limit:
 * **VTOLs, and a PX4 boat, submarine or VTOL.** Refused by name.
 * **A fixed wing's takeoff under load, a rover's steering on a surface that is not flat, and the difference between
   the firmware's default tuning and a vehicle's.**
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` Phase 11 item 11.1. Multirotors, fixed wings and ground vehicles were a class of robot
+this tree had no driver for: the fleet sweep found four aerial descriptions and refused all four (*"the file has
+no joint a servo could drive"*), and the plan's only aerial sentence was that. But the class has the best
+counterpart any class has. **ArduPilot's flight code builds for x86** — `arducopter`, `ardurover`, `arduplane`,
+`ardusub` — with the board's physics and sensors simulated and everything above the hardware abstraction layer
+the vehicle's own: the same parameter tree, arming checks, EKF, failsafes and MAVLink stack that fly. So this
+driver is measured against the code that runs on the flight controller, which is F118's rung 1, and its codec
+against the reference MAVLink implementation.
+
+Item 12.E.1 added the other autopilot. **PX4 publishes the same thing**: `px4io/px4-sitl-sih`, its flight stack with the physics simulated
+in-process, as an image. It speaks the same protocol with a different vocabulary — a packed mode word, parameters that arrive as bytes, a takeoff
+above sea level, a velocity that is a stream — so the bridge's autopilot-specific half moved into `motions.py` (a change shown first to leave every
+ArduPilot check, offline and against the firmware, as it was) and PX4 is the second motion set. See *PX4* below for what differs and what it found.

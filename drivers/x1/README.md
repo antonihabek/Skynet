@@ -1,12 +1,12 @@
 # skynet-x1 — an AgiBot X1 humanoid over its own ROS 2 topics
 
-`DRY-COVERAGE-PLAN.md`'s Phase 7 item 3 names this row's substrate as *"genie_sim, the vendor's
-own, open source"*. What is built instead is the vendor's other open deployment,
-[`agibot_x1_infer`](https://github.com/AgibotTech/agibot_x1_infer): AimRT modules, a MuJoCo sim,
-ONNX policies, ROS 2 topics — the whole stack open source, and it runs here. The driver is an
-ordinary rclcpp node speaking the two topics the sim owns — `/joint_states` in, `/joint_cmd`
-out — the way the vendor's own ControlModule does. Twenty-nine joints,
-position/velocity/torque, discovered live off the first JointState.
+Connect an AgiBot X1 through its ROS 2 joint-state and command topics. Integration checks use the vendor deployment software and MuJoCo simulation.
+
+**Test stage:** `x1`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: X1_INFER (the vendor's built tree) and ROS_ROOT (a ROS 2 install). Run these examples from `drivers/x1` unless a command states another directory.
 
 ```bash
 make check-sim-docker    # the vendor's tree built in a pinned image, then all of `make check`
@@ -17,7 +17,22 @@ git clone https://github.com/AgibotTech/agibot_x1_infer /tmp/x1_infer
 make check X1_INFER=/tmp/x1_infer ROS_ROOT=$CONDA_PREFIX
 ```
 
-## Three facts shape the driver, and all three are the vendor's
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### Three facts shape the driver, and all three are the vendor's
 
 Read off their code, not their docs:
 
@@ -50,7 +65,7 @@ the operator chose (Unitree's rule: no default stiffness, §63.4 — a position 
 `kp`/`kd` in the config is refused); torque needs none (kp = kd = 0, the vendor's own RL
 shape). Per-joint modes (§86.1) select the lane per joint; every joint offers all three.
 
-## The sim is the motion substrate, and the fake is the logic substrate
+### The sim is the motion substrate, and the fake is the logic substrate
 
 `make check` runs in two phases, in sequence:
 
@@ -77,7 +92,7 @@ What the sim is **not** is a robot:
   latch — the vendor's RL zeros — and the descriptor declares no capability for it, because
   nothing here is rated.
 
-## Building the vendor tree
+### Building the vendor tree
 
 The reproducible way is the image: `make check-sim-docker` builds `sim/Dockerfile` — ROS 2 Jazzy,
 AgiBot's tree at a pinned commit, and the AimRT it names with `sim/aimrt-jazzy.patch` applied — and
@@ -106,7 +121,7 @@ needs four local patches — one in the vendor tree, three in the AimRT the conf
 MuJoCo itself ships in the vendor tree (`sim_module/third_party/`); GLFW and SDL2 come from
 the ROS environment. Then the vendor's own `./build.sh` with `-DXYBER_X1_INFER_SIMULATION=ON`.
 
-## Where it stops
+### Where it stops
 
 | | |
 |---|---|
@@ -116,7 +131,7 @@ the ROS environment. Then the vendor's own `./build.sh` with `-DXYBER_X1_INFER_S
 | **`safety.estop.latency`** | A zero-torque frame plus a latch is what the vendor's RL stack commands, and it is not a power cut. A driver reporting `SKR_OK` for a frame it merely wrote would be claiming otherwise |
 | **Contact, gravity, a body on the ground** | In the substrate, unmeasured: the motion proof moves an arm, not a leg, and asserts travel, not balance |
 
-## What the descriptor declares, and what it will not
+### What the descriptor declares, and what it will not
 
 Travel per joint, from the sim's own MJCF (`model`, defaulting under `$X1_INFER`) — the sim's
 design values, authoritative for clamping the sim and for nothing else, which is why §63.4
@@ -137,8 +152,18 @@ Roles wait for a human: `roles` maps joint names to §5.1 in the config, validat
 normalised form. Undescribed joints match by exact name only — which is truthful, and is also
 the ceiling on what this body can run.
 
-## Licences
+### Licences
 
 This directory is Apache-2.0. It links the vendor's `agibot_x1_infer` tree (Mulan PSL v2),
 MuJoCo (Apache-2.0), lodepng (zlib) and ROS 2 (Apache-2.0); none is vendored here and `make`
 refuses rather than building half of itself when the vendor tree is not named.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 7 item 3 names this row's substrate as *"genie_sim, the vendor's
+own, open source"*. What is built instead is the vendor's other open deployment,
+[`agibot_x1_infer`](https://github.com/AgibotTech/agibot_x1_infer): AimRT modules, a MuJoCo sim,
+ONNX policies, ROS 2 topics — the whole stack open source, and it runs here. The driver is an
+ordinary rclcpp node speaking the two topics the sim owns — `/joint_states` in, `/joint_cmd`
+out — the way the vendor's own ControlModule does. Twenty-nine joints,
+position/velocity/torque, discovered live off the first JointState.

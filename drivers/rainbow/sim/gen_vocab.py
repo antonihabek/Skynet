@@ -19,10 +19,10 @@ assert len(CODES) == 606 and min(CODES) == 0 and max(CODES) == 605 and frames.ES
 
 TABLE_SOURCE = ("Rainbow Robotics' own client `rbpodo` (Apache-2.0, https://github.com/RainbowRobotics/rbpodo, commit f6ef41ad), `include/rbpodo/error_code.hpp`: `ErrorCodeMessage`, 606 codes (0 to 605), each with a Korean and an English text, of which "
                 "the English is used here. The table was generated from that file (`sim/gen_codes.py`), not typed, and `layout_check.py` runs the maker's client against this repository's simulated controller. Read, and run against that "
-                "simulator; no Rainbow arm and no Rainbow control box was reached. The classes are this driver's reading of the texts and not the maker's: the table says neither which of its codes arrive as an `error` and which as a "
+                "simulator, not measured: no Rainbow arm and no Rainbow control box was reached. The classes are this driver's reading of the texts and not the maker's: the table says neither which of its codes arrive as an `error` and which as a "
                 "`warn` or an `info`, nor what the controller does with a command while one is held.")
 PACKET_SOURCE = ("Rainbow Robotics' own packet document, `reqdata_Structure` 6.10 (the state packet a `reqdata` returns on the data port, 580 bytes), which `layout_check.py` holds the driver's offsets to by running the maker's client on the "
-                 "same bytes. Read, and run against this repository's simulated controller; no Rainbow arm and no Rainbow control box was reached.")
+                 "same bytes. Read, and run against this repository's simulated controller, not measured: no Rainbow arm and no Rainbow control box was reached.")
 
 PROBES_CODE = [606, 700, 1000, 9999, 65535, 2147483647]
 assert not set(PROBES_CODE) & set(CODES)

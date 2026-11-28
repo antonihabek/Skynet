@@ -1,0 +1,257 @@
+[
+  {
+    "repository": "PickNikRobotics/abb_ros2",
+    "commit": "e6486f7409073cdb2a10d6878bb50191dd50172b",
+    "upstreamPath": "LICENSE",
+    "localPath": "PickNikRobotics-abb_ros2-e6486f74-LICENSE",
+    "sha256": "2a43d2c6979dac3531318ad09a4deee54ed889ce9d46e4a06d6c19df60883135",
+    "covers": [
+      "abb_irb1200_egm.urdf"
+    ]
+  },
+  {
+    "repository": "PickNikRobotics/abb_ros2",
+    "commit": "e6486f7409073cdb2a10d6878bb50191dd50172b",
+    "upstreamPath": "NOTICE",
+    "localPath": "PickNikRobotics-abb_ros2-e6486f74-NOTICE",
+    "sha256": "7538ea8289f2cc8c9d0a798a0ef225c9f0a5e112bc00ad6eed47232986657448",
+    "covers": [
+      "abb_irb1200_egm.urdf"
+    ]
+  },
+  {
+    "repository": "ros-industrial/abb",
+    "commit": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+    "upstreamPath": "abb_irb120_support/LICENSE",
+    "localPath": "ros-industrial-abb-45f4769d-abb_irb120_support-LICENSE",
+    "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+    "covers": [
+      "abb_irb120_mock.urdf"
+    ]
+  },
+  {
+    "repository": "AuboRobot/aubo_description",
+    "commit": "47fa5e02fa873f27f7e812d31f31e3f4cf5e56b1",
+    "upstreamPath": "package.xml",
+    "localPath": "AuboRobot-aubo_description-47fa5e02-package.xml",
+    "sha256": "2f0fa992a99df5c5c5852395c86189cdc6368639d3390fe02275ff381d8568b4",
+    "covers": [
+      "aubo_i5s_mock.urdf",
+      "aubo_i5_arcs.urdf"
+    ]
+  },
+  {
+    "repository": "DENSORobot/denso_robot_ros2",
+    "commit": "2805694999b0375861e632426b5abc484d9a9936",
+    "upstreamPath": "LICENSE",
+    "localPath": "DENSORobot-denso_robot_ros2-28056949-LICENSE",
+    "sha256": "d8980eeeb8a20b86d09f1ca326d63eaea27303877cf7023e1c28fc75fa934d72",
+    "covers": [
+      "denso_vs060_mock.urdf"
+    ]
+  },
+  {
+    "repository": "DoosanRobotics/doosan-robot2",
+    "commit": "e5e2d7f4fe11865b9ddf4ad658362bc8e73296e0",
+    "upstreamPath": "LICENSE",
+    "localPath": "DoosanRobotics-doosan-robot2-e5e2d7f4-LICENSE",
+    "sha256": "03b0926f73de511cb3b094d4b34b48aacae408b0f8cb723ba4382f5d67e41f92",
+    "covers": [
+      "doosan_a0509_live.urdf",
+      "doosan_a0509_mock.urdf",
+      "doosan_a0912_live.urdf",
+      "doosan_a0912_mock.urdf",
+      "doosan_e0509_live.urdf",
+      "doosan_e0509_mock.urdf",
+      "doosan_h2017_live.urdf",
+      "doosan_h2017_mock.urdf",
+      "doosan_h2515_live.urdf",
+      "doosan_h2515_mock.urdf",
+      "doosan_m0609_live.urdf",
+      "doosan_m0609_mock.urdf",
+      "doosan_m0617_live.urdf",
+      "doosan_m0617_mock.urdf",
+      "doosan_m1013_live.urdf",
+      "doosan_m1509_live.urdf",
+      "doosan_m1509_mock.urdf"
+    ]
+  },
+  {
+    "repository": "DoosanRobotics/doosan-robot2",
+    "commit": "6c5f3ba622bfa9d6f9cffebf21fa44f57db55b48",
+    "upstreamPath": "LICENSE",
+    "localPath": "DoosanRobotics-doosan-robot2-6c5f3ba6-LICENSE",
+    "sha256": "f86b47192565a2d4f32c71a303d2116f309edd58f00f7b6261dbe577ccb4a33c",
+    "covers": [
+      "doosan_m1013_mock.urdf"
+    ]
+  },
+  {
+    "repository": "Elite-Robots/Elite_Robots_CS_ROS2_Driver",
+    "commit": "3e9e8ca8c9a56b5a5965d15ba4ddd751addd7c33",
+    "upstreamPath": "eli_cs_robot_description/LICENSE",
+    "localPath": "Elite-Robots-Elite_Robots_CS_ROS2_Driver-3e9e8ca8-eli_cs_robot_description-LICENSE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "covers": [
+      "elite_cs520h_mock.urdf"
+    ]
+  },
+  {
+    "repository": "ros-industrial/fanuc",
+    "commit": "d8f42bd73584b255df87098395512538882caea1",
+    "upstreamPath": "LICENSE",
+    "localPath": "ros-industrial-fanuc-d8f42bd7-LICENSE",
+    "sha256": "84fd5e7adf8b18c239ff05bc4ef9c1364392113f38542be79d0798f1ea952cdc",
+    "covers": [
+      "fanuc_lrmate200id_mock.urdf"
+    ]
+  },
+  {
+    "repository": "Kawasaki-Robotics/khi_ros2",
+    "commit": "32a34658cd80343bfe7b7fb82cabce3bfd2b4381",
+    "upstreamPath": "LICENSE",
+    "localPath": "Kawasaki-Robotics-khi_ros2-32a34658-LICENSE",
+    "sha256": "c7d8064a179406fcf78103e28d2f004ccdf1ed30896ac28b0dae75a4d98af2d9",
+    "covers": [
+      "kawasaki_rs007l_mock.urdf"
+    ]
+  },
+  {
+    "repository": "Kawasaki-Robotics/khi_ros2",
+    "commit": "32a34658cd80343bfe7b7fb82cabce3bfd2b4381",
+    "upstreamPath": "NOTICE",
+    "localPath": "Kawasaki-Robotics-khi_ros2-32a34658-NOTICE",
+    "sha256": "9a066c62cd4817a20fe95a7558d090fd184f7be1519c272c05c5bd2e0066417e",
+    "covers": [
+      "kawasaki_rs007l_mock.urdf"
+    ]
+  },
+  {
+    "repository": "Kinovarobotics/ros2_kortex",
+    "commit": "b2aa46b29ae8fadd5b293c57e3500925c61eb8e8",
+    "upstreamPath": "LICENSE",
+    "localPath": "Kinovarobotics-ros2_kortex-b2aa46b2-LICENSE",
+    "sha256": "bac9561b1f2b94aad4e33e3379cf3e2d6cca140b0276339762f0d411b1e85610",
+    "covers": [
+      "kinova_gen3_mock.urdf"
+    ]
+  },
+  {
+    "repository": "ros-industrial/kuka_experimental",
+    "commit": "8d9292b04a22628b1b78d989e2ddd3abb913bf92",
+    "upstreamPath": "LICENSE",
+    "localPath": "ros-industrial-kuka_experimental-8d9292b0-LICENSE",
+    "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+    "covers": [
+      "kuka_kr6r900_mock.urdf"
+    ]
+  },
+  {
+    "repository": "kroshu/kuka_robot_descriptions",
+    "commit": "fbda927964caa1eb4e408fb0c25fe46b5a0bde3c",
+    "upstreamPath": "LICENSE",
+    "localPath": "kroshu-kuka_robot_descriptions-fbda9279-LICENSE",
+    "sha256": "b246743db2810348d271c24bbfb2824bb37543bc97ddbe52216e40a30c9e9f05",
+    "covers": [
+      "kuka_kr6r900_rsi.urdf"
+    ]
+  },
+  {
+    "repository": "Mitsubishi-Electric-Asia/melfa_ros2_driver",
+    "commit": "10098bed6bcca4e4bef46e36389a839065f8cb22",
+    "upstreamPath": "LICENSE",
+    "localPath": "Mitsubishi-Electric-Asia-melfa_ros2_driver-10098bed-LICENSE",
+    "sha256": "89f38d8212949be129fb3e2ea7f72036ee3f735e32d3498d9dd8f0c47b231a14",
+    "covers": [
+      "mitsubishi_rv4fr_mock.urdf"
+    ]
+  },
+  {
+    "repository": "ICube-Robotics/staubli_driver_ros2",
+    "commit": "bd658e2d266e315d2ee35f985fb352ea88306b79",
+    "upstreamPath": "LICENSE",
+    "localPath": "ICube-Robotics-staubli_driver_ros2-bd658e2d-LICENSE",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "covers": [
+      "staubli_tx260l_mock.urdf"
+    ]
+  },
+  {
+    "repository": "TechmanRobotInc/tm_cobots_ros2_description",
+    "commit": "9ffba896dde696a553c0793e8e15556e9b25694b",
+    "upstreamPath": "LICENSE",
+    "localPath": "TechmanRobotInc-tm_cobots_ros2_description-9ffba896-LICENSE",
+    "sha256": "34c2be1c207fc2e40a154365ad8b9e6d83d6712fa98f1a4833b22531336450ca",
+    "covers": [
+      "techman_tm7s_mock.urdf"
+    ]
+  },
+  {
+    "repository": "UniversalRobots/Universal_Robots_ROS2_Driver",
+    "commit": "55854cceb1b319dfa6e9333d2c64671c80f4e5f1",
+    "upstreamPath": "LICENSE",
+    "localPath": "UniversalRobots-Universal_Robots_ROS2_Driver-55854cce-LICENSE",
+    "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8",
+    "covers": [
+      "ur5e_live.urdf"
+    ]
+  },
+  {
+    "repository": "UniversalRobots/Universal_Robots_ROS2_Description",
+    "commit": "89bbe795f38a7ab00fb66fe8831dfff79dc99edf",
+    "upstreamPath": "LICENSE",
+    "localPath": "UniversalRobots-Universal_Robots_ROS2_Description-89bbe795-LICENSE",
+    "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8",
+    "covers": [
+      "ur5e_mock.urdf"
+    ]
+  },
+  {
+    "repository": "AuboRobot/aubo_ros2_driver",
+    "commit": "85684075d6ff06c5385e39611208e99ebf0f94c6",
+    "upstreamPath": "aubo_msgs/LICENSE",
+    "localPath": "AuboRobot-aubo_ros2_driver-85684075-aubo_msgs-LICENSE",
+    "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8",
+    "covers": [
+      "../aubo/aubo-jazzy.patch"
+    ]
+  },
+  {
+    "repository": "AuboRobot/aubo_ros2_driver",
+    "commit": "85684075d6ff06c5385e39611208e99ebf0f94c6",
+    "upstreamPath": "aubo_ros2_driver/package.xml",
+    "localPath": "AuboRobot-aubo_ros2_driver-85684075-aubo_ros2_driver-package.xml",
+    "sha256": "cfe67adc3a491f201afbf619e26c9195a589b19f6bc4d334c82fd83cb94cf99d",
+    "covers": [
+      "../aubo/aubo-jazzy.patch"
+    ]
+  },
+  {
+    "repository": "UniversalRobots/Universal_Robots_ROS2_Description",
+    "commit": "710505166d0399b506838d55663f634880d235fe",
+    "upstreamPath": "LICENSE",
+    "localPath": "UniversalRobots-Universal_Robots_ROS2_Description-71050516-LICENSE",
+    "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8",
+    "covers": [
+      "ur5e_live.urdf"
+    ]
+  },
+  {
+    "repository": "ros-industrial/kuka_experimental",
+    "commit": "8d9292b04a22628b1b78d989e2ddd3abb913bf92",
+    "upstreamPath": "kuka_kr6_support/package.xml",
+    "localPath": "ros-industrial-kuka_experimental-8d9292b0-kuka_kr6_support-package.xml",
+    "sha256": "f17e4ab5d74123317eeddd505c6011653c146228b7ae3b68c74775967f7cf9cf",
+    "covers": [
+      "kuka_kr6r900_mock.urdf"
+    ]
+  },
+  {
+    "repository": "AuboRobot/aubo_robot",
+    "commit": "32210c0b465bc4eef4de01a0917a878c3b24e799",
+    "upstreamPath": "LICENSE",
+    "localPath": "AuboRobot-aubo_robot-32210c0b-LICENSE",
+    "sha256": "c15d977d6a57e4732c807ccfb4c5628dbaef1c6596442118a9f228e20f9feaa9",
+    "covers": []
+  }
+]

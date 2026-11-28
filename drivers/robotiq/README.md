@@ -1,9 +1,12 @@
 # `drivers/robotiq` — a Robotiq 2F-85 or Hand-E gripper over Modbus RTU
 
-`DRY-COVERAGE-PLAN.md` item 12.E.8. Robotiq's 2F-85, 2F-140 and Hand-E adaptive grippers speak **Modbus RTU** over RS-485: a six-byte command block at register 1000 and a six-byte status block at register 2000,
-exchanged by one function 0x17 transaction (write the command, read the status) a cycle. Robotiq publish a C++ SDK for them with a fake gripper in it (`github.com/Robotiq/grippers`, BSD-3-Clause). This driver speaks that
-wire. It links nothing of the maker's: the wire was read out of the SDK's headers, `layout_check.py` **runs the maker's own client** and holds this driver's bytes to it, and the live block runs the driver against **the maker's
-own fake gripper**, served unmodified on a TCP port and a pseudo-terminal, with the maker's own client reading the same gripper: F118's rung 2. It is not a gripper.
+Connect Robotiq 2F-85 and Hand-E grippers. Tests exercise the register interface, fault reporting and stop behavior against simulated grippers.
+
+**Test stage:** `robotiq`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/robotiq` unless a command states another directory.
 
 ```bash
 make selftest          # 343 checks: the frames, every refusal, the exchange cycle, the stop, the faults, the motions and the line, against a simulated gripper on a pseudo-terminal written here (needs Linux)
@@ -16,7 +19,22 @@ make faultvocab        # the maker's own fault codes, injected and held to the c
 make check-sim-docker  # all of it, in a container that builds the maker's SDK at a pinned commit
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -30,7 +48,7 @@ make check-sim-docker  # all of it, in a container that builds the maker's SDK a
 | `live.py`, `sim/` | the live block, the substrate image (the maker's repository at a pinned commit and a toolchain), `sim/build.sh` (the maker's SDK and four harnesses), `server.cpp` (the maker's fake gripper on a TCP port and a pseudo-terminal), `codec_dump.cpp` (what the maker's client writes, reads and converts), `second_opinion.cpp` and `client_probe.cpp` (the maker's client reading a gripper, and driving one) |
 | `chaos.py`, `faultvocab.py` | the subjects for `tools/faultproxy/chaos.py` and `tools/fault-vocab/contract.py` |
 
-## The body
+### The body
 
 One prismatic joint, **`jaw`**: the opening between the fingers in metres, from the profile's `min_opening` to its `max_opening`. The profile is the maker's *measured* one (`device_profile.hpp`: the register a gripper
 reads with nothing between its fingers at rPR 0 and at rPR 255) for the **2F-85** and the **Hand-E**. **Nothing the gripper says identifies its model**, so `model` is the operator's claim and has no default. Any other
@@ -49,14 +67,14 @@ mode, and its tier ceiling is Guest (§31.3).
 * `limits` (narrower than the profile's, never wider), `roles`, `slave` (9 from the factory), `baud` (115200), `rate_hz` (50, at most 250: the maker's own figure for the line), `timeout_ms`, `stale_ms`, `open_timeout_ms`.
   A key the driver does not read is refused, naming the keys it does.
 
-## One image, sent every period
+### One image, sent every period
 
 The maker's own design, followed because Robotiq proved it on hardware: **one command image, sent in every exchange**, whatever has or has not changed. A gripper that hears nothing for a second raises fault `0x09`, so
 the exchange cycle is also the keep-alive. A command is not a transaction of its own: `write_command` changes the image and waits for the exchange that carried it, in a quarter of a second at the most (the control loop's
 bound, F256), and a command that was not carried is `EIO` **now and is put back** — it is not written when the line returns. The image is **seeded from the gripper's own echoes** (rACT, rGTO and rPR from gACT, gGTO and
 gPR), so that connecting never disturbs a gripper that is already running, and **made again from them after a dead line**: a gripper that lost its power while nobody was talking to it is not told rACT is set (F263).
 
-## What it refuses to do by itself
+### What it refuses to do by itself
 
 * **Activate.** Activation, and the reset after a major fault, is a **calibration sweep that moves the fingers through their full range** (the maker's own warning on `recoverFromFault`). A gripper that is not activated
   opens, reports `HOMING_PENDING`, and is refused commands, naming the `activate` motion; a major fault is cleared by the `recover` motion, the maker's unconditional handshake. `activate` leaves an activated gripper
@@ -65,13 +83,13 @@ gPR), so that connecting never disturbs a gripper that is already running, and *
   or closes the fingers all the way and leaves the gripper in a major fault until it is reset; whether a pinched finger or a held part makes release the safer stop is the integrator's risk assessment, and a configuration
   that asks for it is refused with that said, where a quiet `halt` would be a stop nobody chose. It is a **software stop**: the gripper's own e-stop is a circuit.
 
-## The stop
+### The stop
 
 `emergency_stop` sets the latch and clears rGTO in the image **under the lock `write_command` changes the image under**, so a command cannot put the go-to back after a stop; the loop is woken, and since the image is sent
 every cycle a lost frame is sent again a period later. While latched no command is accepted and no motion runs (`activate` and `recover` included: a stop stops a calibration sweep too). `release_stop` clears the latch once
 **an exchange after the call shows gGTO clear**: the gripper has been seen to take the halt. It does not wait for activation or for a fault to clear, which a latched stop would make impossible to run.
 
-## Faults
+### Faults
 
 The maker's own: `fault_status.hpp`'s two enumerations and `severity()`, generated into `drivers/fault-vocabulary.json`. A **warning** (action delayed, activation required) and a **minor** fault (over-temperature, no
 communication for a second) are `DEGRADED`, and commands are accepted. A **major** one is `FAULT` with `DEGRADED`, and a command is refused naming the code and `recover`: it latches until rACT falls and rises again. The
@@ -80,7 +98,7 @@ half), verbatim.
 
 Motions (`extension`, token `vendor.robotiq.task`): `status`, `activate [timeout]`, `recover [timeout]`, `move position=… [speed] [effort]`, `grip effort=… [speed]`, `release [speed]`.
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -96,7 +114,7 @@ The substrate is **rung 2**: the maker's own fake gripper is on the other end, a
 instantly and the fingers are wherever they were told), so the physical behaviour here is held to the simulated gripper written in this repository, and a state is staged in the maker's register model through its own
 `status()` and `setStatus()` to see what the driver does about each severity.
 
-## What running it found
+### What running it found
 
 * **F262 — a gripper power-cycled behind a live driver would be activated by the driver.** The first live run killed the maker's fake and started a fresh one on the same port: the new model, which is a gripper that
   lost its activation with the power, was *activated at once* by the driver's next exchange, because the image the driver held said rACT is set. A real gripper may well do the same, and the sweep it would run is a
@@ -113,7 +131,7 @@ instantly and the fingers are wherever they were told), so the physical behaviou
   gripper (`echo_lag_s`, `reset_lag_s`) with a check each, and seeds that remove the guard.
 * **Not a finding, a decision:** rATR (emergency release) is in the maker's header and in no motion of this driver, on purpose (see *What it refuses to do by itself*).
 
-## What it cannot show
+### What it cannot show
 
 * **A gripper.** The fingers' real dynamics, the grip force (a fraction of a range this driver cannot see, never in newtons), a real workpiece, the motor's heat and the firmware are not reached.
 * **That a gripper power-cycled while the link stays up is not activated by the driver.** The image says rACT is set from the first exchange after the power returns; whether the real firmware activates on a rising edge it never
@@ -122,3 +140,10 @@ instantly and the fingers are wherever they were told), so the physical behaviou
 * **How gOBJ and the echoes lag on a real gripper.** A motion ends on the exchange that shows gGTO, gPR and gOBJ together; a real gripper may show them a cycle apart, and the simulated one has a lever for it (`echo_lag_s`).
 * **A 2F-140, or any gripper with other fingers, without the operator's measured profile.** The maker's SDK has none.
 * **Timing.** About four milliseconds an exchange on a real adapter is the maker's figure; nothing here measures it.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.8. Robotiq's 2F-85, 2F-140 and Hand-E adaptive grippers speak **Modbus RTU** over RS-485: a six-byte command block at register 1000 and a six-byte status block at register 2000,
+exchanged by one function 0x17 transaction (write the command, read the status) a cycle. Robotiq publish a C++ SDK for them with a fake gripper in it (`github.com/Robotiq/grippers`, BSD-3-Clause). This driver speaks that
+wire. It links nothing of the maker's: the wire was read out of the SDK's headers, `layout_check.py` **runs the maker's own client** and holds this driver's bytes to it, and the live block runs the driver against **the maker's
+own fake gripper**, served unmodified on a TCP port and a pseudo-terminal, with the maker's own client reading the same gripper: F118's rung 2. It is not a gripper.

@@ -1,17 +1,34 @@
 # skynet-unitree — Unitree bodies over `unitree_sdk2`'s low-level channels
 
-`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this row its substrate as *"SDK sim"*, its
-dry-verifiable column as *"protocol, low-level mode mapping"*, and its **not** dry-verifiable column
-as *"joint access at rate"*. Phase 7 item 3 extends it from the Go2 it opened with to the buyable
-humanoids: the G1, the H1, and the H1-2, and Phase 12 (12.E) added the B2, the H2 and the R1. One driver,
-`model` in the config selects the body (`go2`, `b2`, `h1`, `g1`, `h1_2`, `h2`, `r1`; default `go2`).
+Connect Unitree Go2, B2, H1, G1, H1-2, H2 and R1 bodies through the low-level channels of unitree_sdk2. Select the matching body; integration tests use the vendor MuJoCo simulator.
+
+**Test stage:** `unitree`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: UNITREE_SDK2 (Unitree's SDK, BSD-3-Clause, not vendored). Run these examples from `drivers/unitree` unless a command states another directory.
 
 ```bash
 git clone --depth 1 https://github.com/unitreerobotics/unitree_sdk2 /tmp/unitree_sdk2
 make check UNITREE_SDK2=/tmp/unitree_sdk2   # all seven bodies, in sequence
 ```
 
-## The vendor's SDK is on both sides, and that is the whole argument
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The vendor's SDK is on both sides, and that is the whole argument
 
 `fake_robot.cpp` publishes `rt/lowstate` and consumes `rt/lowcmd` using **unitree_sdk2's own channel
 classes**, exactly as the driver does. So the CDR encoding, the DDS discovery, the topic types and
@@ -31,7 +48,7 @@ What the fake is **not** is a robot:
   own onboard controller;
 * there is no safety hardware behind it. The estop it observes is a message.
 
-## Three things the mode mapping has to get right
+### Three things the mode mapping has to get right
 
 §24 commands a body in one mode and Unitree's `MotorCmd_` is not a mode at all. It is an impedance
 command: every motor carries `q`, `dq`, `tau`, `kp` and `kd` at once, and the drive computes
@@ -68,7 +85,7 @@ hold folded a standing Go2 from 0.385 m to the ground, and every humanoid's rais
 began, latched once rather than re-read every cycle (a target that follows the measurement holds
 nothing). With no gains configured a hold is refused, loudly, rather than answered with a free body.
 
-## Against the vendor's own simulator
+### Against the vendor's own simulator
 
 `make check-sim-docker` runs the driver against `unitree_mujoco` — Unitree's own simulator, built
 unmodified from a pinned commit in `sim/Dockerfile` and run headless under Xvfb. Where the fake
@@ -94,7 +111,7 @@ torque sensors in the vendor's H1-2 model wired to the neighbouring joint, so th
 publishes the right hip's and the left shoulder's `tau_est` under the wrong motors (F123 — a vendor
 defect, named on every run until it is fixed upstream).
 
-## Fewer joints than slots, on every body
+### Fewer joints than slots, on every body
 
 Both message families are shared with larger bodies than any one of these seven. The Go2 and the B2
 have twelve joints each in a twenty-slot message; the H1 has nineteen in the same twenty (slot 9 is the vendor's own
@@ -114,7 +131,7 @@ G1, the H1-2, the H2 and the R1 the `hg` family, on the same topic names with di
 because the product spans both: the original H1's example drives the `go2`-shaped message and the
 H1-2's drives `hg`, and no firmware note says which interface the older generation speaks today.
 
-## What the state says is wrong, and the word that says which
+### What the state says is wrong, and the word that says which
 
 The robot's own report of trouble is one field per joint, and the field depends on the family: `lost` on the `go2` message and
 `motorstate` on the `hg` one. `read_state` takes the first joint (in the driver's order) whose field is non-zero, sets `DEGRADED` —
@@ -129,7 +146,7 @@ What this does not say: whether `lost` is a count since boot (so `DEGRADED` woul
 means, are in nothing Unitree publishes that this tree holds. The driver reads a non-zero one as trouble and says so; it does not
 interpret it, and it sets neither `FAULT` nor `ESTOP` for it.
 
-## The robot has a clock of its own
+### The robot has a clock of its own
 
 The body publishes `LowState_` when it likes, whatever the caller does, so what `read_state` returns is a *sample* with an arrival time, and the two facts §24 gives a state are the sample's: the stamp is
 when it arrived (*"at acquisition, never at return"*) and the sequence counts samples, so that a repeat is the stalled producer the watchdog looks for. Until F277 a read stamped the last sample with the
@@ -144,7 +161,7 @@ The suite holds all of it against the fake, which `run-check.sh` hands to it by 
 returns as the next state arrives and not after the window; with the robot stopped (SIGSTOP) a read waits the window, returns the last state with the sequence and the stamp it had, and the stamp is as old as
 the silence; started again (SIGCONT), the sequence advances again; and a new session counts its own samples. Run by hand, without `FAKE_PID`, it says it skipped the stop.
 
-## What a bad link does
+### What a bad link does
 
 `make chaos UNITREE_SDK2=...` asks the link-chaos contract (`tools/faultproxy/chaos.py`, DRY-COVERAGE-PLAN.md item 12.C.4) six questions of the driver against a link that goes wrong: is every call bounded, does
 the stop return at once, is an outage reported, does the driver recover, is an OK read fresh, and does the robot act on its commands once the link is back. DDS names its peers in discovery messages and sends to
@@ -155,7 +172,7 @@ pipe (`fake_robot`'s `tap=<fd>`), because a socket on that interface would meet 
 reported* failed with "0 of 10 reads not OK", and the driver's own suite had no way to meet it. **The fake agrees with whoever wrote it** (F15): this shows the driver's waits, staleness and stop path, and
 nothing about what a Go2's onboard computer does on a dead link.
 
-## Where it stops
+### Where it stops
 
 | | |
 |---|---|
@@ -164,7 +181,7 @@ nothing about what a Go2's onboard computer does on a dead link.
 | **`safety.estop.latency`** | A Unitree stop is hardware on the robot. This driver publishes a message with every gain and every torque at zero, which on an impedance drive is the definition of commanding nothing — and it is not a power cut. The simulator shows that message zeroing every drive; it cannot show a power cut, because it has none |
 | **Contact, gravity, a body on the ground** | In the vendor's simulator now, for the Go2 and the B2 standing on their own feet. The humanoids hang from the simulator's elastic band: nothing here stands one up, and the gains that hold a simulated arm are numbers that worked in MuJoCo, not on a robot |
 
-## What the descriptor declares, and what it will not
+### What the descriptor declares, and what it will not
 
 Travel per joint, from the vendor's published models, because travel is a kinematic fact about the
 machine. Each envelope carries a **torque ceiling only**, cited with the hedge: 45 Nm on the Go2
@@ -183,7 +200,7 @@ IMU gives orientation and nothing gives position, and a driver that wrote the IM
 pose would be claiming a position it does not have (§24's rule that an unmeasured quantity is NaN and
 never zero).
 
-## The B2, and what its row is made of
+### The B2, and what its row is made of
 
 `model=b2` is the Go2's wire and a different machine. Slots, joint names and roles are the Go2's: the vendor's B2 example
 (`example/b2/b2_stand_example.cpp`) addresses twelve motors in the same `go2` message, `unitree_mujoco`'s `b2.xml` lists its twelve
@@ -203,7 +220,7 @@ reader (`config_string`) has no notion of an escape either, so a slug that neede
 Not built: the wheeled B2-W and Go2-W (a wheel is a joint with no travel, and the role grammar has no word for it yet), the A2 (the SDK has no
 low-level example for it, only sport and audio, so its wire has no vendor source to be held to) and the R1's other two sizes (below).
 
-## The H2, and what its row is made of
+### The H2, and what its row is made of
 
 `model=h2` is the first body with thirty-one joints and the first whose vendor example gives **every joint its own gains**
 (`example/h2/low_level/h2_ankle_swing_example.cpp`'s `Kp` and `Kd`); the driver takes one pair, so the simulator run uses the pair for the
@@ -223,7 +240,7 @@ failed. The bound is now the larger of 0.15 and the measured load over `kp` plus
 arm is given three seconds to settle before the hold is measured where the others get one, because at the vendor's gains it was still settling (0.056 rad
 in the hold, 0.001 once given the time).
 
-## The R1, and the three things its row says it does not have
+### The R1, and the three things its row says it does not have
 
 `model=r1` is **the standard R1**: the 26 motors of `example/r1/low_level/r1_ankle_swing_example.cpp` (`R1_NUM_MOTOR`), whose `joint_idx_in_idl` puts them in the
 `hg` message at 0 to 13, 15 to 19, 22 to 26, 29 and 30. The unused slots (14, 20, 21, 27, 28) are the 29-joint layout's waist pitch and wrist pitch and yaw, and the
@@ -245,8 +262,16 @@ beyond the model's actuators (`Body::unmodelled`, the R1's two head joints), pri
 are checked by neither the suite nor the simulator for their names, and `uni-r1-head-names-swapped` is a control that says so. The other 24 are held to
 `R1_C++.xml`'s actuators by name, the waist's roll-then-yaw order included.
 
-## Licences
+### Licences
 
 This directory is Apache-2.0. It links `unitree_sdk2` (BSD-3-Clause) and CycloneDDS (EPL-2.0 /
 EDL-1.0); neither is vendored here and `make` refuses rather than building half of itself when the
 SDK is not named.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this row its substrate as *"SDK sim"*, its
+dry-verifiable column as *"protocol, low-level mode mapping"*, and its **not** dry-verifiable column
+as *"joint access at rate"*. Phase 7 item 3 extends it from the Go2 it opened with to the buyable
+humanoids: the G1, the H1, and the H1-2, and Phase 12 (12.E) added the B2, the H2 and the R1. One driver,
+`model` in the config selects the body (`go2`, `b2`, `h1`, `g1`, `h1_2`, `h2`, `r1`; default `go2`).

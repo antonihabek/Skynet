@@ -1,8 +1,12 @@
 # skynet-lerobot — the LeRobot bridge
 
-§16 and §67. `Robot.connect / get_observation / send_action` is very nearly the simplest possible
-RHAL, so wrapping it means **every robot LeRobot supports becomes a Guest-tier Skynet robot for the
-cost of one driver**.
+Run supported LeRobot robot interfaces behind the Skynet driver boundary. Supported arms and Reachy 2 use different integrations and test stages.
+
+**Test stage:** `lerobot`: **alpha**; `lerobot-reachy2`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host; lerobot; reachy2-sdk. Run these examples from `drivers/lerobot` unless a command states another directory.
 
 ```bash
 python selftest.py          # sim conformance against a fake robot — 128 checks, no hardware
@@ -15,7 +19,22 @@ make faultvocab PYTHON=...  # the fault-vocabulary contract: every error bit of 
 cd ../python-host && make check
 ```
 
-## The mapping (§67.1)
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The mapping (§67.1)
 
 | RHAL | LeRobot |
 |---|---|
@@ -27,7 +46,7 @@ cd ../python-host && make check
 | `read_sensor` | The camera entries of `get_observation()` |
 | `emergency_stop` | Torque-disable on the motor bus |
 
-## Roles are the point (§67.2)
+### Roles are the point (§67.2)
 
 The SO-100/101 motor names line up with the canonical vocabulary almost one to one, and a table per
 robot class is a few dozen lines:
@@ -48,7 +67,7 @@ two is wrong, and `role_overrides` in the driver configuration is how you fix it
 ever be matched by exact name, which is truthful: nobody has established what its joints mean. Add a
 table, or supply overrides.
 
-## Four things this bridge does not know, and says so rather than inventing
+### Four things this bridge does not know, and says so rather than inventing
 
 1. **Joint ratings.** LeRobot does not publish position, velocity or effort limits through the
    `Robot` interface — they live in the motor bus configuration and the calibration file, in raw
@@ -64,7 +83,7 @@ table, or supply overrides.
    otherwise passes values through and **declares in the descriptor that it did**. Treating degrees
    as radians is a 57× error on every command, and it looks like a tuning problem for a day.
 
-## The ceiling, stated plainly (§67.3)
+### The ceiling, stated plainly (§67.3)
 
 Python caps this at **Guest**. The bridge cannot host an enforcing kernel and never claims to — the
 host refuses to load a Python driver that announces anything else. What it still delivers is most of
@@ -72,7 +91,7 @@ why anyone would adopt early: the package system, skills with enforced precondit
 grants, fleet reconciliation, the black box, episode capture, and advisory violation reporting that
 tells an operator what a policy *would* have commanded before it is trusted with anything.
 
-## Written from documentation — and now run against LeRobot itself
+### Written from documentation — and now run against LeRobot itself
 
 §62.2 is explicit that these drivers are written from public documentation. For a long time the consequence was that the bridge had
 been exercised against a faithful fake (`skynet_lerobot/fake.py`) and **not** against LeRobot: `selftest.py` showed the adapter was
@@ -105,7 +124,7 @@ The first two of those were wrong in a way a fake cannot show, because the fake 
 nightly (`substrates.yml`, `lerobot-wire`) runs this at the pinned release and at PyPI's newest, which is what the one admitted risk
 above — "its field names match the library's on the day you run it" — needed someone to do.
 
-## The Dynamixel half: LeRobot's own Koch and OpenMANIPULATOR-X
+### The Dynamixel half: LeRobot's own Koch and OpenMANIPULATOR-X
 
 `selftest_wire_dynamixel.py` does the same for the other servo family LeRobot drives, and the two robot classes that use it: **`KochFollower`** and
 **`OmxFollower`**, as shipped, through LeRobot's own `DynamixelMotorsBus` and ROBOTIS's own `dynamixel_sdk` (protocol 2.0), on a pseudo-terminal that
@@ -129,7 +148,7 @@ One difference between the two families is worth knowing: LeRobot's `sync_read` 
 Koch and the OpenMANIPULATOR-X do not, so a single reply that fails its CRC is an I/O error for the Dynamixel arms (never a position taken from a bad packet) and is
 retried invisibly for the SO-101. Both are checked.
 
-## Reachy 2: LeRobot's own class against Pollen's own core
+### Reachy 2: LeRobot's own class against Pollen's own core
 
 `selftest_wire_reachy2.py` is the first run of this bridge against **software its maker wrote**. The robot is Pollen Robotics' Reachy 2, through LeRobot's own `Reachy2Robot` and Pollen's own `reachy2-sdk` (gRPC), and the
 other end is Pollen's own core in its mock-hardware mode (`fake:=true`): the ROS 2 stack and the SDK server of the open image `pollenrobotics/reachy2` (Docker Hub, no login, about 4.5 GB, pinned by digest in `sim/reachy2_core.py`).
@@ -159,7 +178,7 @@ robot's own audit, so a motor in error is not seen and the fault word is always 
 driver that silently substitutes a simulated body for a missing real one is a driver that will one
 day report a successful grasp that never happened.
 
-## Configuration
+### Configuration
 
 ```json
 {
@@ -174,7 +193,7 @@ day report a successful grasp that never happened.
 Every field is optional except `robot`, and an absent one means the bridge declares less rather than
 assuming more.
 
-## When the line is worse than a cable
+### When the line is worse than a cable
 
 ```bash
 make chaos PYTHON=~/lerobot-venv/bin/python     # LeRobot's own SO-101, the serial line through a relay that delays, stalls, loses and corrupts bytes
@@ -194,3 +213,9 @@ five questions. **The servos agree with whoever wrote them** (F15): it shows the
 
 And the same message on every period (F266): 53 identical lines of `get_observation() failed` in one run, 47 of `refused: servo 1 …`. A failure that goes on is said once per run of the same cause.
 `expect` in the subject says what a 10%-loss line can be asked for: a sync read is a request and six replies, seven messages that must all arrive, so 0.9⁷ is about 48% of reads whole before the SDK's retry.
+
+## Development background
+
+§16 and §67. `Robot.connect / get_observation / send_action` is very nearly the simplest possible
+RHAL, so wrapping it means **every robot LeRobot supports becomes a Guest-tier Skynet robot for the
+cost of one driver**.

@@ -1,16 +1,34 @@
 # skynet-booster — a Booster T1 or K1 over the vendor SDK's low-level channels
 
-`DRY-COVERAGE-PLAN.md`'s Phase 7 item 3 names the T1 after the Unitrees: "then Fourier and
-Booster". The interface is the T1's low-level DDS service (`rt/joint_ctrl` commands,
-`rt/low_state` feedback), documented in the T1 Instruction Manual v1.1 pp55-56; the substrate is
-*"SDK sim"* in the same honest reading as the Unitree row.
+Connect Booster T1 and K1 humanoids through the Booster SDK. The T1 and K1 have different test stages; select the body that matches your robot.
+
+**Test stage:** `booster`: **alpha**; `booster-k1`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: BOOSTER_SDK (Booster's SDK, Apache-2.0, not vendored). Run these examples from `drivers/booster` unless a command states another directory.
 
 ```bash
 git clone --depth 1 https://github.com/BoosterRobotics/booster_robotics_sdk /tmp/booster_sdk
 make check BOOSTER_SDK=/tmp/booster_sdk
 ```
 
-## The vendor's SDK is on both sides, and that is the whole argument
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The vendor's SDK is on both sides, and that is the whole argument
 
 `fake_robot.cpp` publishes `rt/low_state` and consumes `rt/joint_ctrl` using
 **booster_robotics_sdk's own channel classes** (Apache-2.0), exactly as the driver does. So the CDR
@@ -36,7 +54,7 @@ a held joint settles instead of running away at the speed its last command left 
 idle motor mode is counted; and `fake_robot <iface> <hz> <s> <joint>=<value> layout=<s>` publishes
 twenty-two joints, as another body on the topic would, from the first sample or from a moment in.
 
-## Custom mode is the operator's, and the robot enforces it
+### Custom mode is the operator's, and the robot enforces it
 
 "The low level publish interface will only take effect when the robot is in custom mode" (manual
 p55). Entering custom mode — through the high-level ChangeMode API or the joystick — is the
@@ -44,7 +62,7 @@ operator's setup, the way UR's dashboard setup is the operator's. The driver doe
 does not gate on them: a driver commanding in WALK presents as a robot that ignores commands, which
 is the robot's documented behaviour rather than a fight with the balance controller.
 
-## Four things the mode mapping has to get right
+### Four things the mode mapping has to get right
 
 §24 commands a body in one mode and Booster's `MotorCmd` is not a mode at all. It is an impedance
 command: every motor carries `q`, `dq`, `tau`, `kp` and `kd` at once.
@@ -78,14 +96,14 @@ Every command carries `weight = 1` on every joint: explicit full-user (manual p5
 mode, where the internal controller sends nothing — and still the contract, because anything less
 would hand part of a joint to a controller the Safety Kernel cannot see.
 
-## Where the names come from, and where they disagree
+### Where the names come from, and where they disagree
 
 The manual names the arm joints shoulder pitch/roll/yaw + elbow (p1, p3); the SDK's `JointIndex`
 enum names IDs 4/5 elbow pitch/yaw. The limits settle it — ±128° symmetric is a shoulder yaw,
 +2°/-120° is an elbow that cannot hyperextend — so the names and roles follow the manual, and the
 code says so where it matters. IDs and limits are unaffected either way.
 
-## What the state says is wrong, and the word that says which
+### What the state says is wrong, and the word that says which
 
 The robot's own report of trouble is one field per joint, `lost` on the serial view's `MotorState`. `read_state` takes the first joint
 whose field is non-zero, sets `DEGRADED` — the bit §27 reads — and carries **both halves** in §24's one fault word: the joint's 1-based
@@ -99,7 +117,7 @@ What this does not say: whether `lost` is a count since boot (so `DEGRADED` woul
 publishes that this tree holds. The driver reads a non-zero one as trouble and says so; it does not interpret it, and it sets neither
 `FAULT` nor `ESTOP` for it.
 
-## The robot has a clock of its own
+### The robot has a clock of its own
 
 The body publishes `LowState` when it likes, whatever the caller does, so what `read_state` returns is a *sample* with an arrival time, and the two facts §24 gives a state are the sample's: the stamp is when
 it arrived (*"at acquisition, never at return"*) and the sequence counts samples, so that a repeat is the stalled producer the watchdog looks for. Until F278 — the Unitree driver's F277, found again — a read
@@ -112,7 +130,7 @@ stamp getting older; it carries no flag, because `DEGRADED` is §27's word for a
 the robot (SIGSTOP) and start it again (SIGCONT): the sequence goes up by the states that went by and not by the calls, a read returns as the next state arrives, a quiet robot reads with the sequence and the
 stamp it had and a stamp as old as the silence, the sequence advances when it publishes again, and a new session counts its own samples.
 
-## What a bad link does
+### What a bad link does
 
 `make chaos BOOSTER_SDK=...` asks the link-chaos contract (`tools/faultproxy/chaos.py`, DRY-COVERAGE-PLAN.md item 12.C.4) six questions of the driver against a link that goes wrong: is every call bounded, does the
 stop return at once, is an outage reported, does the driver recover, is an OK read fresh, and does the robot act on its commands once the link is back. DDS names its peers in discovery messages, so there is
@@ -122,7 +140,7 @@ the profile too. Eight profiles run: delay, jitter, a blackhole, loss, a burst o
 blackhole's *outage reported* failed with "0 of 10 reads not OK". **The fake agrees with whoever wrote it** (F15): this shows the driver's waits, staleness and stop path, and nothing about what a T1's
 onboard computer does on a dead link. (Booster's SDK is Fast DDS and Unitree's is CycloneDDS: the same profiles meet both, and the blackhole stopped both streams.)
 
-## The K1, and a simulator that is not ours
+### The K1, and a simulator that is not ours
 
 `model` in the configuration selects the body: `t1` (the default, 23 joints) or `k1` (22). A model the driver does not speak is refused by name, and so is a body whose state carries the other layout, **at open and
 on every read, in both directions**: a K1 session on a T1's 23 serial joints, and a T1 session on a K1's 22, are `SKR_EIO` and are never indexed (the SDK header's "wrong actuator"). The K1 has no manual here. Its
@@ -161,7 +179,7 @@ SDK's one-second RPC timeout, code 100: the simulator has not yet discovered the
 model with no motor, no backlash, no communication delay and no safety layer; the driver's one `kp` and `kd` for every joint (150 and 3 here) were chosen so that the body stays up and are not a K1's; the
 simulator's idea of CUSTOM mode is its author's reading of the SDK; and nobody at Booster has looked at any of it. The T1 is still the fake, and nothing here says anything about it that the fake did not.
 
-## Where it stops
+### Where it stops
 
 | | |
 |---|---|
@@ -171,7 +189,7 @@ simulator's idea of CUSTOM mode is its author's reading of the SDK; and nobody a
 | **The impedance law itself** | Assumed standard, marked in the code, for the bench to confirm on hardware |
 | **Contact, gravity, a body on the ground** | Not in the substrate at all |
 
-## What the descriptor declares, and what it will not
+### What the descriptor declares, and what it will not
 
 Travel per joint, from the manual's limit table (pp3-4), because travel is a kinematic fact about
 the machine. Everything else rated is absent: Booster publishes no joint torque, no joint speed and
@@ -187,7 +205,14 @@ The base is `legged` and `base_pose` is **all NaN**: the IMU gives orientation, 
 lives on a topic this driver does not read, and nothing gives position (§24's rule that an
 unmeasured quantity is NaN and never zero).
 
-## Licences
+### Licences
 
 This directory is Apache-2.0. It links `booster_robotics_sdk` (Apache-2.0, FastDDS inside); it is
 not vendored here and `make` refuses rather than building half of itself when the SDK is not named.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 7 item 3 names the T1 after the Unitrees: "then Fourier and
+Booster". The interface is the T1's low-level DDS service (`rt/joint_ctrl` commands,
+`rt/low_state` feedback), documented in the T1 Instruction Manual v1.1 pp55-56; the substrate is
+*"SDK sim"* in the same honest reading as the Unitree row.

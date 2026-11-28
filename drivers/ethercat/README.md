@@ -1,8 +1,12 @@
 # skynet-ethercat — CiA 402 drives on an EtherCAT segment
 
-`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this row its substrate as *"SOEM + simulated slave"*,
-its dry-verifiable column as *"datagrams, working counter, AL state machine, mailbox CoE"*, and its
-**not** dry-verifiable column as *"distributed clocks, jitter on a real segment"*.
+Control CiA 402 drives over EtherCAT using a Python master. Tests cover frames, working counters, state transitions and CoE mailboxes; physical segment timing is unmeasured.
+
+**Test stage:** `ethercat`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/ethercat` unless a command states another directory.
 
 ```bash
 make selftest    # the frames, the bring-up, the profile and every refusal. python3 and nothing else
@@ -11,13 +15,22 @@ make check-soem SOEM=~/src/SOEM/build   # SOEM, an independent master, against t
 sudo make check-nic NIC=eth1    # the same driver on a real NIC, where there is a segment on it
 ```
 
-`make selftest` is **91 checks, 0 failed**. `make check` reports **31 passed, 0 failed, 1 not
-measured, 5 not applicable → guest tier** through the real ABI, five of them a second session opened
-after a stop (§4). `make check-soem` passes against
-SOEM v2.0.0: every slave's SII read, its process data sized from the CoE mapping, the ring at Op and
-every cycle at the working counter ETG.1000.4 predicts.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## SOEM is not linked, and that is a licence finding rather than a preference
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### SOEM is not linked, and that is a licence finding rather than a preference
 
 The plan names SOEM as this row's substrate. It cannot be one. **SOEM 2.x is dual-licensed GPLv3 or
 commercial**, so a driver in this Apache-2.0 repository cannot link it and still be distributed under
@@ -31,7 +44,7 @@ written against ETG.1000. SOEM keeps the one role a licence does not restrict: a
 master**, run separately against this slave stack over an interface, which is interoperation rather
 than combination.
 
-## SOEM against this stack, and what it took
+### SOEM against this stack, and what it took
 
 `make check-soem` makes a veth pair inside a network namespace of its own (`unshare -rn` — no root,
 no NIC), serves the ring on one end with `python -m skynet_ethercat.wire`, and runs SOEM's own
@@ -59,7 +72,7 @@ Each has a check in `make selftest` that needs no SOEM, and each check was held 
 reverted on its own, and the check beside it fails. The cross-check has one too — an SII that reads as
 zeros, which is the first version's, fails `check-soem` on eight assertions.
 
-## What the software slave stack actually models
+### What the software slave stack actually models
 
 `slave.py` is an ESC, not a mock: a register file, an SII EEPROM behind the EEPROM interface,
 auto-increment and station addressing, the AL state machine with its error bit, sync managers over
@@ -75,7 +88,7 @@ on every exchange, and a drive that drops off the ring is a refusal rather than 
 check was held to a control: until `segment.py` stopped copying its slave list, removing a drive
 could not fail it, and it did not.
 
-## The profile is imported, not rewritten
+### The profile is imported, not rewritten
 
 CoE is CANopen's application layer over EtherCAT's transport, so the CiA 402 state machine, the
 statusword decoding and the increments-to-radians arithmetic come from `drivers/canopen`'s
@@ -89,7 +102,7 @@ with none, because it is applied silently to every number the body reports). No 
 rating (§63.4). Velocity reads NaN because this PDO map carries no `0x606C`, and a zero there would
 read as "this joint is still" (§24).
 
-## What this cannot tell you
+### What this cannot tell you
 
 * **Distributed clocks.** `0x0910` and the drift-compensation loop are what make an EtherCAT segment
   synchronous, and their whole content is propagation delay measured on copper. A loopback segment
@@ -112,7 +125,7 @@ cross-check. It is also why the bridge must not be pointed at `wire.py`: its des
 flag comes from the segment's type, and over an interface the driver would describe a real body. The
 cross-check runs SOEM and the bare master, not the bridge, for that reason.
 
-## What it makes of the maker's codes
+### What it makes of the maker's codes
 
 A drive in `fault` or `fault reaction active` is FAULT and DEGRADED, and `write_command` is refused whole while any drive holds one: `_advance` sends such a drive
 controlword 0 and nothing else, and `SKR_OK` for a command it drops would be success the robot did not have. The fault word is the drive's position on the ring plus
@@ -121,7 +134,7 @@ one: the cyclic image carries the statusword and not the drive's own error code 
 The table is `drivers/fault-vocabulary.json` and `make faultvocab` holds this driver to it (`tools/fault-vocab/`,
 `DRY-COVERAGE-PLAN.md` item 12.C.6). It says what the driver *does* with a code — never what the code means on the robot in front of you.
 
-## When the ring stops answering
+### When the ring stops answering
 
 ```bash
 make chaos        # two veth pairs and a raw-Ethernet relay between the master and the slave stack, in a network namespace
@@ -139,3 +152,17 @@ nothing about a slave. The first run read 8 of its 55 checks red, and it was one
   later cycle carries them. `close` keeps its waiting quick stop: it has the time and wants to know.
 
 Both ports also said the same sentence on every period (144 identical lines in one run, F266); a failure that goes on is said once per run of the same cause.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 2 table gives this row its substrate as *"SOEM + simulated slave"*,
+its dry-verifiable column as *"datagrams, working counter, AL state machine, mailbox CoE"*, and its
+**not** dry-verifiable column as *"distributed clocks, jitter on a real segment"*.
+
+
+
+`make selftest` is **91 checks, 0 failed**. `make check` reports **31 passed, 0 failed, 1 not
+measured, 5 not applicable → guest tier** through the real ABI, five of them a second session opened
+after a stop (§4). `make check-soem` passes against
+SOEM v2.0.0: every slave's SII read, its process data sized from the CoE mapping, the ring at Op and
+every cycle at the working counter ETG.1000.4 predicts.

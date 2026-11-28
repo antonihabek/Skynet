@@ -1,9 +1,12 @@
 # skynet-spot — a Boston Dynamics Spot over its gRPC SDK
 
-`DRY-COVERAGE-PLAN.md`'s Phase 7 quadruped row: `bosdyn-client` 5.2.0 is public on PyPI and
-there is no vendor simulator (community Gazebo only), so the substrate is faked gRPC services
-with the vendor's client unmodified — the Pudu shape. Spot is §59.2's genuine class: the
-vendor controller owns the servo loop, the API is command-level, and Guest is the ceiling.
+Connect Boston Dynamics Spot through the vendor SDK. This task-level integration stays at Guest tier; tests use simulated SDK services with TLS.
+
+**Test stage:** `spot`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host; bosdyn-client==5.2.0. Run these examples from `drivers/spot` unless a command states another directory.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install 'bosdyn-client==5.2.0'   # repo root, once
@@ -11,17 +14,22 @@ make check                                                            # here
 make faultvocab                                                       # the fault-vocabulary contract
 ```
 
-The driver is Python and runs under `drivers/python-host`. The wire is gRPC over TLS and no
-stdlib speaks either, so this row is the tree's first that needs third-party packages — and
-the environment rule is the licence boundary made executable: the SDK is proprietary
-(Development Kit Licence), nothing of it is copied here, the venv is untracked by design
-(`.venv/` in `.gitignore`, outside every line count and every CI scan), and every gate
-refuses without it. CI installs `bosdyn-client` into a temporary environment on the runner each time
-(`.github/workflows/ci.yml`, "Spot, the vendor's client against simulated services"), so the row runs on
-every push and nothing of the SDK is copied into this tree. (This line said "CI has no network and no
-SDK, so CI does not run this row" until 2026-09-29; the runner has both, and the row had gone unrun.)
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## The fake is a Spot, and it verifies the discipline
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### The fake is a Spot, and it verifies the discipline
 
 `skynet_spot/fake_spot.py` serves the eight services the driver speaks — Auth, Directory,
 Estop, Lease, RobotState, RobotCommand, Power, TimeSync — on one TLS port, the way one port
@@ -50,7 +58,7 @@ while being built: the timeout's nanos were unread, so a 0.5 s deadman silently 
 seconds. The suite's short-deadman cycle (open, power on, close dirty, sleep, assert the
 stop) pins both halves of the duration now.
 
-## The wire cross-check, and what the smoke caught
+### The wire cross-check, and what the smoke caught
 
 `cross_check.py` imports the vendor's `bosdyn-client` unmodified and walks it through the
 fake: authenticate, directory, estop setup, acquire, time sync, power, stand/sit/stop/
@@ -64,7 +72,7 @@ sequence is a path, and the fake renders the prefix rule now. And every response
 carry `error.code = CODE_OK`: the SDK reads it before any per-RPC status, and an unset code
 fails the call no matter what the RPC answered.
 
-## What the driver makes of the codes Boston Dynamics defines
+### What the driver makes of the codes Boston Dynamics defines
 
 `make faultvocab` (DRY-COVERAGE-PLAN.md 12.C.6, the dry proxy for layer 9) injects every value
 of four enumerations into the fake and holds the driver to the class
@@ -84,7 +92,7 @@ message as a fault, read an estop slot in any state but "stopped" as released, i
 the error state, and sent `stand` to a robot reporting a critical fault: 60 of the contract's 143
 checks failed, and all pass now.
 
-## The driver: bring-up order, twelve joints, six motions
+### The driver: bring-up order, twelve joints, six motions
 
 `open()` runs the bring-up a Spot demands, in the order it demands it: authenticate, sync
 the directory, an estop endpoint with a keepalive, the body lease with a keepalive, time
@@ -125,3 +133,22 @@ and not as independent — the CUT travels the same TLS the commands do.
 `open()` takes `host` (required), `port` (default 443), `username`/`password` (required),
 `ca` (a PEM path for a test trust root; unset means the SDK's own robot certificate — a real
 robot's), `estop_timeout` (seconds, default 5), and `simulator` (default true).
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md`'s Phase 7 quadruped row: `bosdyn-client` 5.2.0 is public on PyPI and
+there is no vendor simulator (community Gazebo only), so the substrate is faked gRPC services
+with the vendor's client unmodified — the Pudu shape. Spot is §59.2's genuine class: the
+vendor controller owns the servo loop, the API is command-level, and Guest is the ceiling.
+
+
+
+The driver is Python and runs under `drivers/python-host`. The wire is gRPC over TLS and no
+stdlib speaks either, so this row is the tree's first that needs third-party packages — and
+the environment rule is the licence boundary made executable: the SDK is proprietary
+(Development Kit Licence), nothing of it is copied here, the venv is untracked by design
+(`.venv/` in `.gitignore`, outside every line count and every CI scan), and every gate
+refuses without it. CI installs `bosdyn-client` into a temporary environment on the runner each time
+(`.github/workflows/ci.yml`, "Spot, the vendor's client against simulated services"), so the row runs on
+every push and nothing of the SDK is copied into this tree. (This line said "CI has no network and no
+SDK, so CI does not run this row" until 2026-09-29; the runner has both, and the row had gone unrun.)

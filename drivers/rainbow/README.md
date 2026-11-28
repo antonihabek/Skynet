@@ -1,10 +1,12 @@
 # `drivers/rainbow` — a Rainbow Robotics RB arm (RB3, RB5, RB10, RB16 and the rest of the series) over the control box's command and data ports
 
-`DRY-COVERAGE-PLAN.md` item 12.E.14. A Rainbow Robotics control box (the one that runs an RB3, RB5, RB10 or RB16 arm) has two TCP ports that matter here: **the command port, 5000**, a text protocol of script lines
-(`move_servo_j(jnt[...],t1,t2,gain,alpha)`, `task stop`, …) that the box answers with `The command was executed` and, later and on its own, with `info[...]`, `warn[...]` and `error[...]` lines; and **the data port,
-5001**, where a `reqdata` is answered with one 580-byte state packet. The grammar is the maker's UI Script manual (6.10) and its `reqdata` Structure document (6.10), and the maker publishes a client for both
-(`RainbowRobotics/rbpodo`, Apache-2.0: C++ with a Python module over it). This driver links nothing of Rainbow's: it speaks the protocol, and **the maker's client is run** against a control box written in this
-repository, which is the stage's independent evidence (F118's rung 3). The maker also publishes the control box's own software as a virtual machine (the Virtual Control Box); the bridge was run against it by hand, once.
+Connect Rainbow Robotics RB arms through the controller protocol. Tests use a simulated control box and compare exchanges with the vendor client.
+
+**Test stage:** `rainbow`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/rainbow` unless a command states another directory.
 
 ```bash
 make selftest          # 946 checks: the frames, the links, how the arm is opened, the state, the commands, the stop, the motions and the session, against a simulated control box on loopback ports (needs Linux)
@@ -17,7 +19,22 @@ make check-vm          # the bridge once through against the maker's Virtual Con
 make check-sdk-docker  # the client half in a container that builds rbpodo at RBPODO_COMMIT (the pinned one is checked by hash; `main` is the tip, unchecked)
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -35,7 +52,7 @@ make check-sdk-docker  # the client half in a container that builds rbpodo at RB
 | `sim/gen_codes.py`, `sim/gen_vocab.py` | generate the message table and the `rainbow` entry of `drivers/fault-vocabulary.json` from the maker's sources |
 | `sim/run-vm.sh` | boot the Virtual Control Box under QEMU, with its two ports on 127.0.0.1 and nothing else |
 
-## The body
+### The body
 
 Six revolute joints, `j1` to `j6` (base, shoulder, elbow, wrist 1 to 3), in radians (the controller speaks degrees). It takes a position, one control mode, and its tier ceiling is Guest (§31.3). A position command is
 one **`move_servo_j`**: the controller's own call for streaming a target, whose `t1` (the time to arrive), `t2` (the time the motion is kept after arrival), `gain` and `alpha` are the operator's (`servo`; the defaults are
@@ -54,13 +71,13 @@ those of the maker's own ROS 2 package, `t1` being the control period). The stat
 * `payload_kg` and `payload_com_mm` (the load, told to the controller when the arm is activated and by `set_payload`), `servo`, `roles`, `rate_hz` (50, up to 100), `timeout_ms`, `stale_ms`, `open_timeout_ms`. A key the driver does not
   read is refused, naming the keys it does.
 
-## What it never does on its own
+### What it never does on its own
 
 It does not activate the arm (`mc jall init` powers it and turns the servos on), it does not change the controller between its real and its simulation mode (in the simulation "only the internal reference is changed",
 and the arm does not move), it does not tell the controller a payload (the `activate` motion does, and `set_payload`), and it does not acknowledge a fault. Each is a motion (`activate`, `set_mode`, `set_payload`, `clear_faults`) that a person asks for. A command is
 refused, naming the state, until the controller's mode is the one the operator said it is, the arm is activated (in the real mode), and nothing is wrong or paused.
 
-## The stop
+### The stop
 
 `task stop` (the manual spells it `halt` too): "stop any program flow or action/movement". **It does not latch on the controller** (F320): the Virtual Control Box ended a servo motion on it and started the next one at
 the next `move_servo_j`, so the latch is this driver's. `emergency_stop` latches and returns and never touches the line (the RHAL says it never blocks); commands are refused from that instant, whatever the line was
@@ -69,7 +86,7 @@ carry it. `release_stop` clears the latch only once a reading, taken after the s
 to), the latch stays. `task pause` is not a stop: it was seen to leave a servo stream running. The maker documents one more way to stop, `arm_powerdown()` ("be careful with use"), which this driver never sends. It is a
 **software stop**: the arm's own safety circuit is a hardware chain, and there is none on this wire.
 
-## Faults
+### Faults
 
 The state of the arm is read in every packet and the controller's lines in between. **Fail closed**: an `error[code][N]` line (the driver holds it until `clear_faults` acknowledges it, and the controller says it only once),
 a device error (`op_stat_sos_flag`), a software emergency stop (`op_stat_ems_flag`), a detected collision, an error bit in a joint's word, the SOS state, and a mode the document does not list are `FAULT` with `DEGRADED`;
@@ -81,7 +98,7 @@ it has acknowledged the command it is about. An arm that is paused, not activate
 Motions (`extension`, token `vendor.rainbow.task`): `status`, `set_mode mode=real|simulation`, `activate [timeout=<s>]`, `resume [after=pause|collision]`, `clear_faults`, `set_payload kg=<kg> [x= y= z=]`,
 `move <joint>=<rad> … [speed=<deg/s>] [accel=<deg/s²>] [timeout=<s>]`.
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -98,7 +115,7 @@ the offset this driver uses); random packets read by the client and by this driv
 writes it; the client's own typing of every kind of line the simulator says against this driver's parser, and the maker's table of 606 messages against this driver's; and the two together: the client connects to the
 simulated control box, moves it and reads its packets while this driver, opened on the same box, reads where the client put it and moves it for the client to read.
 
-## What running it found
+### What running it found
 
 * **F319 — the packet's `time` is not the float second the document says**: the Virtual Control Box sends an integer that does not advance (21950 in every packet), where the document gives a float second. The driver
   reads it as the integer it is and does not use it for freshness: a reading's age is when this driver received it.
@@ -112,7 +129,7 @@ simulated control box, moves it and reads its packets while this driver, opened 
   out, and a `move_j` is acknowledged, shows `robot_state` 3 for as long as it is watched and leaves the reference where it was, to the maker's own client as well as this driver. The `move` motion says `stopped_short`
   or an error and never `arrived` unless the packet shows the arm at the goal (`vm_check.py` holds that).
 
-## What it cannot show, and the assumptions it makes
+### What it cannot show, and the assumptions it makes
 
 * **An arm or a control box.** The simulated control box was written from the maker's documents and from what the Virtual Control Box and the client were seen to do, and it is accepted by the client because it was made
   to be (F15). What it shows is the driver's own transaction budget, reading cycle, staleness bound and stop path, and the driver's bytes against the maker's client's. **No Rainbow arm and no Rainbow control box was run.**
@@ -128,3 +145,11 @@ simulated control box, moves it and reads its packets while this driver, opened 
 * **The link-chaos `reset` profile is not run**, for the reason `drivers/dobot` gives: a connection the control box drops is made again within half a second while the box is still there, so the link carries data
   throughout and "outage reported" has no outage to report. `selftest.py` holds what the reset would. After a **blackhole** the stop stays latched until the driver is opened again: a stop written into a link that carried
   nothing may not have been delivered, and the driver does not release one it cannot show was taken.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.14. A Rainbow Robotics control box (the one that runs an RB3, RB5, RB10 or RB16 arm) has two TCP ports that matter here: **the command port, 5000**, a text protocol of script lines
+(`move_servo_j(jnt[...],t1,t2,gain,alpha)`, `task stop`, …) that the box answers with `The command was executed` and, later and on its own, with `info[...]`, `warn[...]` and `error[...]` lines; and **the data port,
+5001**, where a `reqdata` is answered with one 580-byte state packet. The grammar is the maker's UI Script manual (6.10) and its `reqdata` Structure document (6.10), and the maker publishes a client for both
+(`RainbowRobotics/rbpodo`, Apache-2.0: C++ with a Python module over it). This driver links nothing of Rainbow's: it speaks the protocol, and **the maker's client is run** against a control box written in this
+repository, which is the stage's independent evidence (F118's rung 3). The maker also publishes the control box's own software as a virtual machine (the Virtual Control Box); the bridge was run against it by hand, once.

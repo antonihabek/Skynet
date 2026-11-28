@@ -537,6 +537,27 @@ pub fn run(library: &Library, config: &str) -> Report {
         rated_stop,
     );
 
+    // The second session below is asked whether the first one's stop outlived it, so the first must
+    // be closed *stopped*. `release_checks` releases the stop in place, and a driver with a software
+    // release then closed an unstopped session: a latch kept across `open` (F76) went unseen, and its
+    // control, `a_stop_that_outlives_its_session_is_refused`, failed from then on. So stop it again.
+    // Reported only when it fails, so a driver's report reads as it did.
+    if let Some(emergency_stop) = driver.emergency_stop {
+        // SAFETY: `ctx` is still the live context; `emergency_stop` was called on it above.
+        let rc = unsafe { emergency_stop(ctx) };
+        if rc != status::OK {
+            report.push(CheckResult::fail(
+                "safety.estop.latency",
+                "stops again before the session closes",
+                format!(
+                    "emergency_stop() returned {rc} the second time it was called on this session. \
+                     It never blocks and never fails on a live body (§4), and the second session \
+                     cannot be asked about a stop the first did not take."
+                ),
+            ));
+        }
+    }
+
     // SAFETY: `ctx` is the live context from `open`, closed exactly once, and nothing below uses it.
     let rc = unsafe { close(ctx) };
     report.push(CheckResult::assert(

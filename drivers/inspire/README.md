@@ -1,11 +1,12 @@
 # `drivers/inspire` — an Inspire RH56 dexterous hand over its private serial protocol
 
-`DRY-COVERAGE-PLAN.md` item 12.E.8. Inspire Robots' RH56 hands (the series manual's DF and BF builds, and the RH56DFTP with tactile sensors) have six actuators, one per finger and two for the thumb, and one register map
-that can be reached three ways: the **RS-485 private protocol** (`EB 90` frames, a byte checksum), Modbus RTU and Modbus TCP. Inspire publish a manual for each of the two families and a PC tool. They publish **no SDK, no
-simulator and no client**. This driver speaks the private protocol, links nothing of the maker's, and was written from the two manuals (the series manual `PRJ-02-TS-U-001` V1.0.9 and the DFTP manual `PRJ-02-TS-U-010` V1.0.0,
-downloaded from the maker's own store links; `vocab_gen.py` checks their SHA-256). It is held to **the manuals' own four worked frames** (pinned as literals in `selftest.py`) and to **two open-source clients of the same
-protocol that other people wrote from the same manuals** (`pyrh56` 0.3.0 and `inspire-rh56dftp` 0.1.0, MIT, PyPI). The hand on the other end is written in this repository. It is not a hand, and nothing the maker has
-written is on the other end of the line, so the stage is **alpha**.
+Connect Inspire RH56 hands through their RS-485 serial protocol. The driver supports the six-actuator register interface; tests use documented frames and a simulated hand.
+
+**Test stage:** `inspire`: **alpha**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/inspire` unless a command states another directory.
 
 ```bash
 make selftest          # 497 checks: the manuals' worked frames, the register map, every refusal, the exchange cycle, the stop, the faults, the motions and the line, against a simulated hand on a pseudo-terminal (needs Linux)
@@ -16,7 +17,22 @@ make faultvocab        # the maker's own error bits and status codes, injected a
 make vocab INSPIRE_SERIES_PDF=… INSPIRE_DFTP_PDF=…   # prints the `inspire` entry of drivers/fault-vocabulary.json from the two manuals' own tables
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -31,7 +47,7 @@ make vocab INSPIRE_SERIES_PDF=… INSPIRE_DFTP_PDF=…   # prints the `inspire` 
 | `vocab_gen.py` | reads the two manuals' error and status tables (`pdftotext`), checks they agree, and writes the `inspire` entry of `drivers/fault-vocabulary.json` |
 | `requirements-layout.txt` | the three wheels `layout_check.py` imports, with their hashes |
 
-## The body
+### The body
 
 Six revolute joints, **`pinky`, `ring`, `middle`, `index`, `thumb_bend`, `thumb_rotation`**, in the order of every register group of the manuals. A position is the angle the hand's ANGLE registers stand for, in radians,
 between the two ends of the range the model's manual gives. **Nothing the hand says identifies its model**, and the two manuals give different ranges, speed and force for it (F295), so `model` is the operator's claim and
@@ -50,13 +66,13 @@ has no default: `RH56`, `RH56DFTP`, or `custom` with a `profile` somebody measur
 * `limits` (narrower than the profile's, never wider), `roles`, `hand_id` (1 from the factory), `baud` (one of the manuals' four speeds, 115200 from the factory), `rate_hz` (20, at most 50), `timeout_ms`, `stale_ms`,
   `open_timeout_ms`. A key the driver does not read is refused, naming the keys it does.
 
-## What it never sends
+### What it never sends
 
 * **-1 in ANGLE_SET.** The manuals give it as "no response", and give thumb rotation a range of 0 to 1000 with none. A joint a command does not apply is not written: a write covers a run of applied joints and no more.
 * **SAVE, RESET_PARA, HAND_ID, REDU_RATIO, the IP registers, the action sequences.** They write the hand's flash or change how it is reached: a person's, at the bench.
 * **A stop the manual does not document.** A speed of zero, which both clients use, is in neither manual and is not offered.
 
-## The stop
+### The stop
 
 The manuals document no stop. **`hold`**: the hand's own ANGLE_ACT, read fresh and written back into ANGLE_SET, which the manual defines as "the finger will move to the preset angle", so it is a target where the finger
 already is. It leaves every finger where it is and does not release a grasp; what a stop should do to a held part is the integrator's risk assessment. It is a **software stop**: the hand has no documented e-stop signal.
@@ -65,7 +81,7 @@ already is. It leaves every finger where it is and does not release a grasp; wha
 contract found 101 ms behind a blackhole (F298). The reading thread writes the hold before anything else, between two of its own reads if it has to, and as soon as the line carries it. Commands are refused from the instant
 of the latch, and `status` says whether the hold has been delivered. `release_stop` clears the latch only after an exchange shows the hand's own record of its targets equal to what the stop wrote.
 
-## One cycle
+### One cycle
 
 Three reads, whatever has or has not changed: ANGLE_ACT (12 bytes); the 48-byte span 1486..1533 (ANGLE_SET, FORCE_SET and SPEED_SET: the hand's **own record of what it was told**, which shows a write that was
 acknowledged and not taken, and a power cycle that gave the speed and force back to their defaults); ERROR and STATUS (adjacent, so one read). The maker documents no keep-alive and the driver sends none. A hand whose
@@ -73,7 +89,7 @@ speed or force differ from the operator's is told them again. The image of the t
 `write_command` validates every applied joint before it sends any (a command refused for one joint is refused whole, F281), writes one transaction per run of neighbours, and is bounded by a quarter of a second *including
 the wait for the line* (F299).
 
-## Faults
+### Faults
 
 The maker's own: the series manual's five error bits and seven status codes, generated by `vocab_gen.py` into `drivers/fault-vocabulary.json`. **Fail closed**: any error bit, a status of 5, 6 or 7 (the manual's
 "locked rotor", "over-current" and "force-limit" stops), or a status or bit the tables do not name, is `FAULT` with `DEGRADED`, and commands are refused naming the joint and the code. The fault word is
@@ -83,7 +99,7 @@ actuator cools). The DFTP manual has **no status-code table at all** (F295); its
 Motions (`extension`, token `vendor.inspire.task`): `status`, `move <joint>=<rad> [timeout]`, `clear_errors`, `calibrate_force confirm=unloaded` (the force calibration moves the fingers by itself for about six seconds, and
 the hand must hold and touch nothing while it does, so it needs a person's word for it; a stop ends this driver's wait and not necessarily the calibration, which the response says).
 
-## What is measured, and how far
+### What is measured, and how far
 
 | rung | what | result |
 |---|---|---|
@@ -97,7 +113,7 @@ the hand must hold and touch nothing while it does, so it needs a person's word 
 The independent clients are **transcriptions of the manual by other people**, and they are what the substrate is, in place of the maker's. Where they agree with this driver the bytes are not one reading of the manual
 (three readings of it agree); where they disagree with the manual, `layout_check.py` pins the disagreement as a finding and does not follow either.
 
-## What running it found
+### What running it found
 
 * **F295 — the two manuals describe two different hands under one register map.** Ranges (a finger 19 to 176.7 degrees in one, 20 to 176 in the other; the thumb's bend -13 to 53.6 against -13 to 70), full-range time
   (0.8 s against 0.6 s), force (1000 g against 3000 g), the signedness of FORCE_ACT, and the DFTP manual has no status-code table. A driver with one table would be wrong on one of them, so `model` is required.
@@ -114,7 +130,7 @@ The independent clients are **transcriptions of the manual by other people**, an
 * **Manual typos, recorded and not followed:** ERROR(3) is labelled "thumb" in the series manual, ANGLE_SET is described as the "initial power-on angle", ANGLE_ACT points at "1.7DEFAULT_ANGLE_SET", and the DFTP manual
   gives two Modbus write limits (0x78 and 123).
 
-## What it cannot show, and the assumptions it makes
+### What it cannot show, and the assumptions it makes
 
 * **A hand.** The fingers' real dynamics, the tactile sensors (the DFTP's are not read at all), the fingertip force, the motors' heat and the firmware are not reached.
 * **Assumption: the register scale is linear between the two ends the manual gives.** The manuals call the registers dimensionless and give the physical angle at 0 and at 1000 only. A hand that is not linear is read
@@ -125,3 +141,12 @@ The independent clients are **transcriptions of the manual by other people**, an
   the angles, never a success the angles do not show.
 * **Modbus RTU and Modbus TCP** are refused (above), and so is the CAN bus the DFTP manual describes: nothing here speaks it.
 * **Timing.** The 50 ms byte timeout and the 80 ms transaction are this driver's own; the maker gives neither.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` item 12.E.8. Inspire Robots' RH56 hands (the series manual's DF and BF builds, and the RH56DFTP with tactile sensors) have six actuators, one per finger and two for the thumb, and one register map
+that can be reached three ways: the **RS-485 private protocol** (`EB 90` frames, a byte checksum), Modbus RTU and Modbus TCP. Inspire publish a manual for each of the two families and a PC tool. They publish **no SDK, no
+simulator and no client**. This driver speaks the private protocol, links nothing of the maker's, and was written from the two manuals (the series manual `PRJ-02-TS-U-001` V1.0.9 and the DFTP manual `PRJ-02-TS-U-010` V1.0.0,
+downloaded from the maker's own store links; `vocab_gen.py` checks their SHA-256). It is held to **the manuals' own four worked frames** (pinned as literals in `selftest.py`) and to **two open-source clients of the same
+protocol that other people wrote from the same manuals** (`pyrh56` 0.3.0 and `inspire-rh56dftp` 0.1.0, MIT, PyPI). The hand on the other end is written in this repository. It is not a hand, and nothing the maker has
+written is on the other end of the line, so the stage is **alpha**.

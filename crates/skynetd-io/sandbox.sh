@@ -84,6 +84,16 @@ rm -rf "$ROOT"
 mkdir -p "$ROOT/pkg/bin" "$ROOT/data/state" "$ROOT/run"
 chmod 0700 "$ROOT/data/state"
 
+# The binaries where a unit can execute them, as install.sh leaves a robot's in a system path. A
+# sealed unit runs as a user of its own (§23.4), and a build tree under somebody's home need not be
+# reachable by that user: on GitHub's ubuntu-26.04 image the runner's home is not, the probe's
+# `exec skynetp` was refused, and every check after it read a unit that had already gone.
+install -d -m 0755 "$ROOT/bin"
+for binary in skynetd skynet skynetk skynetp; do
+  install -m 0755 "$BIN/$binary" "$ROOT/bin/$binary"
+done
+BIN="$ROOT/bin"
+
 say "1. The machine, as install.sh leaves it"
 getent group "$GROUP" >/dev/null 2>&1 || groupadd --system "$GROUP"
 pass "the group §25's socket is shared with exists: $(getent group "$GROUP")"

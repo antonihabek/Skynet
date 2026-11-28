@@ -49,7 +49,7 @@
  * and the reason this is useful at all.
  */
 
-import { readFileSync, writeFileSync, unlinkSync, mkdtempSync } from 'node:fs'
+import { readFileSync, mkdtempSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -57,7 +57,6 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const WORKFLOW = join(ROOT, '.github', 'workflows', 'ci.yml')
-const SCRATCH = join(ROOT, '.ci-step.sh')
 
 /**
  * The `run:` steps of one job, in order, each with the name CI shows.
@@ -203,6 +202,29 @@ function envOf(step) {
   return { ...baseEnv, ...step.env }
 }
 
+// §65: shell checks must run from the same checkout as the documented Windows command.
+// Feed Bash on stdin: Windows filenames are not Linux filenames, even when WSL inherits the cwd.
+// Explicitly forward the workflow environment too; WSL does not inherit arbitrary Windows vars.
+const wslPaths = new Map()
+function wslPath(path) {
+  if (!wslPaths.has(path)) {
+    const converted = spawnSync('wsl', ['-e', 'wslpath', '-a', '-u', path], { encoding: 'utf8' })
+    if (converted.status !== 0) throw new Error(`WSL could not translate ${path}: ${converted.stderr || converted.error || 'install and start WSL first'}`)
+    wslPaths.set(path, converted.stdout.trim())
+  }
+  return wslPaths.get(path)
+}
+
+function shellStep(step) {
+  const env = envOf(step)
+  const options = { cwd: cwdOf(step), env, input: step.script, stdio: ['pipe', 'inherit', 'inherit'] }
+  if (!viaWsl) return spawnSync('bash', ['-e'], options)
+  const forwarded = { ...workflowEnv(), ...step.env,
+    GITHUB_WORKSPACE: wslPath(ROOT), RUNNER_TEMP: wslPath(baseEnv.RUNNER_TEMP) }
+  const assignments = Object.entries(forwarded).map(([key, value]) => `${key}=${value}`)
+  return spawnSync('wsl', ['-e', 'env', ...assignments, 'bash', '-e'], options)
+}
+
 const failed = []
 for (const step of steps) {
   const label = step.name ?? '(unnamed)'
@@ -218,23 +240,13 @@ for (const step of steps) {
       if (status !== 0) break
     }
   } else {
-    // `set -e` because a workflow's `run:` block is `bash -e`: a failing line ends the step.
-    writeFileSync(SCRATCH, `set -e\n${step.script}\n`)
-    // The script is at the root and the step may not be: named by its path from wherever it runs.
-    const run = viaWsl
-      ? spawnSync('wsl', ['-e', 'bash', SCRATCH], { cwd: cwdOf(step), env: envOf(step), stdio: 'inherit' })
-      : spawnSync('bash', [SCRATCH], { cwd: cwdOf(step), env: envOf(step), stdio: 'inherit' })
+    const run = shellStep(step)
     status = run.status ?? 1
+    if (run.error) console.error(run.error.message)
   }
   console.log(`${status === 0 ? 'ok  ' : 'FAIL'}  ${label}`)
   if (status !== 0) failed.push(label)
 }
-try {
-  unlinkSync(SCRATCH)
-} catch {
-  // Never written, because every step was a Node one.
-}
-
 console.log('')
 if (failed.length > 0) {
   console.log(`${failed.length} of ${steps.length} step(s) failed:`)

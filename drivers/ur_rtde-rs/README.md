@@ -1,18 +1,34 @@
 # skynet-ur-rtde-rs
 
-A Universal Robots arm over RTDE, in Rust — a systems port of `drivers/ur_rtde`'s Python driver
-(Phase 6, item 6.6 in `DRY-COVERAGE-PLAN.md`). One shared object, one exported symbol.
+Connect Universal Robots arms through RTDE using Rust. Tests compare protocol behavior with the Python driver and run integration checks against URSim.
+
+**Test stage:** `ur_rtde-rs`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Rust 1.82 or newer and make. Run these examples from `drivers/ur_rtde-rs` unless a command states another directory.
 
 ```bash
 make test                               # the wire, the program, the descriptor. Needs nothing
 SKYNET_UR_HOST=127.0.0.1 make check     # and the live test and SCTS, against URSim
 ```
 
-URSim is Universal Robots' own controller software, in a container — the command is in the
-`Makefile`'s header. Without `SKYNET_UR_HOST` the second half is skipped by name; with it, the live
-test is required and a run that cannot reach the controller fails.
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
 
-## What holds it to the Python driver
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What holds it to the Python driver
 
 The Python driver is the executable specification, and it was itself measured against URSim. The
 port is held to it in two layers:
@@ -27,7 +43,7 @@ known to catch what it is for: with `write_command` storing each joint as it is 
 — the holds after a refused command drive joint 0 to the refused value, 0.3 rad away, and the test
 fails.
 
-## What writing it found
+### What writing it found
 
 Three defects in the Python driver, each fixed there first with a check that fails without the fix
 (`DRY-COVERAGE-PLAN.md`):
@@ -40,7 +56,7 @@ Three defects in the Python driver, each fixed there first with a check that fai
 * **F76** — the stop's latch outlived the session, so a driver opened again after a stop refused every
   command. The Franka driver had the same.
 
-## What the port knowingly differs on
+### What the port knowingly differs on
 
 * A configuration value of the wrong JSON type is refused rather than read for its truthiness.
 * The setpoint registers must come back typed as six doubles and an integer — the layout the stop
@@ -51,7 +67,7 @@ Three defects in the Python driver, each fixed there first with a check that fai
   as the RHAL requires (*"Never blocks"*); Python waited for the dashboard's reply line. It returns
   `SKR_OK` when either write reached the controller, and `SKR_EIO` when neither did.
 
-## What the port does not claim
+### What the port does not claim
 
 A language that permits the Host ceiling, not an approach to it: `read_state` waits up to one
 controller period for a new sample behind the connection's mutex. And URSim is the controller's
@@ -59,11 +75,11 @@ software on a developer's machine, not a controller — it proves the protocol a
 that a setpoint reaches a joint inside 8 ms. That row stays in the plan's *not dry-verifiable*
 column, and the rated stop is still the emergency circuit, which no frame on any socket reaches.
 
-## What it makes of the maker's codes
+### What it makes of the maker's codes
 
 The same as [`drivers/ur_rtde`](../ur_rtde/README.md#what-it-makes-of-the-makers-codes): a test in `tests/scripted.rs` reads `drivers/fault-vocabulary.json` — the table the Python driver is held to, so the two cannot be given different ones — and holds this port to every code in it and to a code in none (DRY-COVERAGE-PLAN.md item 12.C.6).
 
-## When the link is worse than a cable
+### When the link is worse than a cable
 
 ```bash
 make chaos        # the same controller, relays and arm as drivers/ur_rtde, with this port's shared object called through its RHAL vtable
@@ -75,3 +91,14 @@ cause now; a stream the controller closed read as a protocol it could not parse 
 refusing); and, because they are the same defect as the Python driver's and the contract could not reach them, a bound on a setpoint's send (20 ms, shared with the stop path's duplicate of the socket, which a
 controller that has stopped reading and filled the buffer would otherwise have held for the socket's five seconds), a session that refuses setpoints by name once a send did not finish (F272), a bound on the pause a close
 waits for, and `ports` in the configuration so that a relay can stand between the port and a controller (`bridge.py`'s `DEFAULT_PORTS`, with the same refusals).
+
+## Development background
+
+A Universal Robots arm over RTDE, in Rust — a systems port of `drivers/ur_rtde`'s Python driver
+(Phase 6, item 6.6 in `DRY-COVERAGE-PLAN.md`). One shared object, one exported symbol.
+
+
+
+URSim is Universal Robots' own controller software, in a container — the command is in the
+`Makefile`'s header. Without `SKYNET_UR_HOST` the second half is skipped by name; with it, the live
+test is required and a run that cannot reach the controller fails.

@@ -1,10 +1,12 @@
 # `drivers/xarm` — a UFACTORY xArm over the controller's own wire
 
-`DRY-COVERAGE-PLAN.md` Phase 10 item 10.5: *"xArm on UFACTORY's controller simulator — a driver first,
-then its substrate."* No xArm driver existed in this tree. UFACTORY publish what one needs: their
-Python SDK's **source** (BSD-3-Clause), and a simulator that runs the controller's own firmware. So
-the wire in this driver was read out of the vendor's files, and it is measured against the vendor's
-controller — F118's rung 1, the maker's controller software on the other end of the wire.
+Connect UFACTORY xArm controllers through their wire protocol. Tests cover message decoding, refused commands and integration with the vendor controller simulator.
+
+**Test stage:** `xarm`: **beta**. These stages describe software tests; physical hardware validation is still required.
+
+## Build and test
+
+Prerequisites: Python 3, a C compiler and make for the Python host. Run these examples from `drivers/xarm` unless a command states another directory.
 
 ```bash
 make selftest          # 98 checks: the wire and every refusal, against a simulated controller
@@ -14,7 +16,22 @@ make check-sim-models  # and again for each of the five arms the firmware image 
 make check-layout XARM_SDK=/path/to/xArm-Python-SDK
 ```
 
-## What is here
+For a full Skynet installation, begin with the [developer guide](../../docs/developer-guide.md).
+Read the configuration and stop behavior below before connecting equipment.
+
+## Limits and commissioning
+
+Software and simulator results do not establish physical stopping performance, wiring, calibration or
+real-time behavior. Guest tier observes and records; it does not block unsafe commands. Follow the
+[bench runbook](../../docs/bench-runbook.md) before commissioning hardware (§15, §35.3).
+For setup problems, use the [troubleshooting guide](../../docs/troubleshooting.md).
+
+## Protocol, configuration and test evidence
+
+The notes below describe implementation details, test coverage and known limitations. Historical
+finding numbers refer to the [development record](../../DRY-COVERAGE-PLAN.md).
+
+### What is here
 
 | file | what it is |
 |---|---|
@@ -25,7 +42,7 @@ make check-layout XARM_SDK=/path/to/xArm-Python-SDK
 | `layout_check.py` | this tree's constants against the vendor's own SDK source — **42 checks** |
 | `sim/` | the client image and the run script `make check-sim-docker` uses beside UFACTORY's simulator |
 
-## The evidence, and why it is not one fake agreeing with one driver
+### The evidence, and why it is not one fake agreeing with one driver
 
 Three independent measurements, and they fail in different ways:
 
@@ -41,7 +58,7 @@ Three independent measurements, and they fail in different ways:
   with the vendor's `XArmAPI` reading the same controller as a second opinion on every state the driver
   claims: it agrees on the position and on the stop's state 4.
 
-## What is read off the controller
+### What is read off the controller
 
 **Nothing about the arm is typed into a configuration file but what a person must assert.** The rich
 report (port 30002) says which arm it is (`robot_type`, `robot_axis`), the firmware version, the joint
@@ -64,7 +81,7 @@ Joint **names and roles** are configuration, because a role is a human's asserti
 `host` is required — there is no scan, and a guessed address would command whichever arm answered
 first. The joint count must equal the axes the controller reports.
 
-## F175 — the controller acknowledges a target it is about to fault on
+### F175 — the controller acknowledges a target it is about to fault on
 
 Measured on the 2.4.0 firmware, from a home pose, one joint at a time. A servo target beyond a joint's
 range gets a **clean reply** (state byte `0x00`), the arm starts to move toward it, and the controller
@@ -77,7 +94,7 @@ So `write_command` **refuses a setpoint outside a joint's range before it sends 
 frame — and the suite holds it two ways: in-process, that the controller *heard nothing* from the
 refused command; and live, that the firmware never raised its error after one.
 
-## F181 — the firmware reports the xArm 6's ranges on every model it starts
+### F181 — the firmware reports the xArm 6's ranges on every model it starts
 
 UFACTORY's simulator image carries five controller firmwares (`xarm5-type5`, `xarm6-type6`, `xarm6-type9` (the
 Lite 6), `xarm6-type12` (the 850) and `xarm7-type7`), and `make check-sim-models` starts each the way their own
@@ -104,7 +121,7 @@ script does and runs the whole suite against it. Every one comes up as a body an
   title and advice, clears it with UFACTORY's client and enables the motors, out loud, and a controller that still
   holds an error afterwards is a failure. A controller that starts clean is not touched.
 
-## What it refuses to bring up
+### What it refuses to bring up
 
 * **A latched error.** Cleaning it here would erase the one piece of evidence about why the arm
   stopped, on every restart. The operator clears it at the controller, after reading why.
@@ -116,7 +133,7 @@ script does and runs the whole suite against it. Every one comes up as a body an
   the rich report's.
 * **No report stream, an arm of another axis count, a joint range that is not a range.**
 
-## The stop
+### The stop
 
 `emergency_stop` latches and sends `SET_STATE 4` on a socket of its own, opened at `open()` and never
 blocking, so it does not wait for a command in flight and cannot land in the middle of one — the suite
@@ -128,7 +145,7 @@ nobody passes from here.
 before it answers OK; an error the controller itself holds is never cleared by it, and a failure
 re-latches. `close` leaves the arm stopped where it is.
 
-## What it cannot show
+### What it cannot show
 
 * **A real arm.** The firmware runs with no motors: no dynamics, no brakes, no thermal state. The 2.4.0
   controller's `is_simulation_robot` says so, and the descriptor declares it.
@@ -142,7 +159,7 @@ re-latches. `close` leaves the arm stopped where it is.
 * **The controller's other safety features** — collision detection, reduced mode, the safety boundary —
   are the controller's, and this driver neither configures nor relies on them.
 
-## What it makes of the maker's codes
+### What it makes of the maker's codes
 
 An error the controller holds stops the arm (its state 4, which the driver reports as ESTOP) and is reported as FAULT and DEGRADED with the error code
 verbatim in the fault word; the 41 codes are UFACTORY's own `ControllerErrorCodeMap`, generated from their SDK, and a code in none of them is read the same way.
@@ -151,3 +168,11 @@ without FAULT is a warning and FAULT beside ESTOP is an error. The driver never 
 
 The table is `drivers/fault-vocabulary.json` and `make faultvocab` holds this driver to it (`tools/fault-vocab/`,
 `DRY-COVERAGE-PLAN.md` item 12.C.6). It says what the driver *does* with a code — never what the code means on the robot in front of you.
+
+## Development background
+
+`DRY-COVERAGE-PLAN.md` Phase 10 item 10.5: *"xArm on UFACTORY's controller simulator — a driver first,
+then its substrate."* No xArm driver existed in this tree. UFACTORY publish what one needs: their
+Python SDK's **source** (BSD-3-Clause), and a simulator that runs the controller's own firmware. So
+the wire in this driver was read out of the vendor's files, and it is measured against the vendor's
+controller — F118's rung 1, the maker's controller software on the other end of the wire.
