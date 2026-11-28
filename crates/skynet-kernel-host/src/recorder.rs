@@ -168,8 +168,10 @@ impl Recorder {
                 let holder = attaching.holder().to_string();
                 // Waited for, not read once. The writership named a live creator, so a ring that
                 // is not on disk yet is one being written — see `skynet_lock::ring_file`, which
-                // carries the run this was found on.
-                let store = ring_file::read_when_published(&path, ring_file::PUBLISH_WAIT)
+                // carries the run this was found on — and one that is there may be an earlier
+                // run's, about to be replaced, so it is read once the creator says so (§26.3).
+                let store = attaching
+                    .read_ring(&path, ring_file::PUBLISH_WAIT)
                     .map_err(RecorderError::Io)?;
                 let ring = Ring::open(&store).map_err(|error| {
                     RecorderError::Geometry(format!(

@@ -1329,6 +1329,61 @@ fn a_second_writer_attaches_where_it_can_and_is_refused_where_it_cannot() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A loop attaching after the body changed waits for the ring its creator publishes (§26.3).
+///
+/// GitHub's runner, 2026-11-28 (`package`): `skynetd` took the lock with a six-joint ring left
+/// under `/data` by the step before, and this loop refused that ring as *"created by skynetd"*
+/// while `skynetd` was replacing it. The lock goes to whichever starts first, so the same job had
+/// passed an hour before — and §27's order on a robot, supervisor first, is the order that loses.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_loop_attaching_after_the_body_changed_waits_for_the_ring_its_creator_publishes() {
+    use skynet_blackbox::record::Shape;
+    use skynet_blackbox::ring::{Geometry, Meta};
+    use skynet_lock::{ring_file, Joining, Writership};
+
+    let dir = std::env::temp_dir().join(format!("skynet-recorder-stale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let meta = Meta {
+        robot_id: String::new(),
+        embodiment: [0u8; 32],
+        os_image: [0u8; 32],
+        tier: Tier::Host as u8,
+        enforcement: Enforcement::Enforcing as u8,
+        simulator: false,
+        wall_epoch_ns: 0,
+        mono_ns: 0,
+        channels: Vec::new(),
+    };
+    let shape = |n| Shape {
+        joints: n,
+        channels: n,
+    };
+    drop(crate::recorder::Recorder::open(&dir, meta.clone(), shape(6), 64 * 1024).unwrap());
+
+    // `skynetd` holds the lock and has not replaced the earlier run's ring yet.
+    let Joining::Creator(creating) = Writership::join(&dir, "skynetd").unwrap() else {
+        panic!("the earlier run released its lock");
+    };
+    let (at, opening_meta) = (dir.clone(), meta.clone());
+    let opening = std::thread::spawn(move || {
+        crate::recorder::Recorder::open(&at, opening_meta, shape(3), 64 * 1024)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let geometry = Geometry::for_budget(shape(3), 16, 16, 64 * 1024).unwrap();
+    let (ring, store) = skynet_blackbox::ring::Ring::create(geometry, meta);
+    ring_file::publish(&dir.join("ring"), &store).unwrap();
+    let creator = creating.seed(ring.next_sequence());
+
+    let attached = opening
+        .join()
+        .unwrap()
+        .unwrap_or_else(|error| panic!("the loop refused its creator's ring: {error}"));
+    assert_eq!(attached.geometry().shape, shape(3));
+    drop((attached, creator));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A loop cannot attach to a ring shaped for a different body, and the refusal says why.
 ///
 /// The asymmetry with `skynetd` is the point: that recorder writes events and gaps, which carry no

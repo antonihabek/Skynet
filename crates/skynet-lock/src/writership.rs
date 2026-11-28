@@ -144,8 +144,13 @@ impl Creating {
     /// claim, [`Writership::next`] answers `None`, and the caller appends the way it always has.
     /// The consequence lands on the *second* writer instead, where it belongs — it is refused, and
     /// the refusal names the mapping as the reason.
+    ///
+    /// Seeding is the last thing a creator does to the ring, so it is also where the creator says
+    /// the ring on disk is now the one to read ([`Attaching::read_ring`]). Best effort, as the note
+    /// is: the cost of it not landing is an attacher's bounded wait, ending in a refusal naming this.
     pub fn seed(self, next_sequence: u64) -> Writership {
         let claim = Claim::seed(&self.dir, next_sequence).ok();
+        let _ = self.lock.mark_ready();
         let reclaimed_from = self.lock.reclaimed_from().map(str::to_string);
         Writership {
             _lock: Some(self.lock),
@@ -177,6 +182,55 @@ impl Attaching {
     /// Who holds the directory, as the lock file names them.
     pub fn holder(&self) -> &str {
         &self.holder
+    }
+
+    /// Read the ring the creator settled on, waiting up to `within` for it to settle (§26.3).
+    ///
+    /// A ring that is on disk may be one an earlier run left, which the creator is about to seal
+    /// and replace because the body changed. Read then, the control loop refused it as the wrong
+    /// shape, and `skynetd`, which takes any shape, would have written events at offsets reckoned
+    /// from a geometry nobody was writing. The ring and the counter cannot say which run they
+    /// belong to; the lock note can, because every holder makes a new one, and [`Creating::seed`]
+    /// adds `ready` to it. This is `ring_file::read_when_published`'s wait, extended from a ring that
+    /// is absent to one that is present and not yet the creator's.
+    pub fn read_ring(&self, ring: &Path, within: Duration) -> std::io::Result<Vec<u8>> {
+        use std::io::{Error, ErrorKind};
+        let deadline = Instant::now() + within;
+        let lock = self.dir.join(crate::LOCK_FILE);
+        loop {
+            match std::fs::read_to_string(&lock) {
+                Ok(note) if crate::is_ready(&note) => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    return crate::ring_file::read_when_published(ring, left);
+                }
+                // Not finished, or not written yet: an empty note is `create_new` before its write.
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    return Err(Error::new(
+                        ErrorKind::NotFound,
+                        format!(
+                            "{} released this black box directory before it finished opening \
+                             the ring, so there is no recording to join. Its own log says why; \
+                             the next writer to start creates one.",
+                            self.holder
+                        ),
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::new(
+                    ErrorKind::TimedOut,
+                    format!(
+                        "{} holds this black box directory and has not finished opening its ring \
+                         after {within:?}, so the ring on disk may still be one an earlier run \
+                         left (§26.3). Its own log is where the answer is.",
+                        self.holder
+                    ),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
     }
 
     /// Map the counter the creator seeded, waiting [`SEED_WAIT`] for it if it has to.
@@ -248,7 +302,7 @@ impl Writership {
             })),
             Err(LockError::Held { holder, .. }) => Ok(Joining::Attacher(Attaching {
                 dir: dir.to_path_buf(),
-                holder,
+                holder: crate::holder_named(&holder).to_string(),
             })),
             Err(other) => Err(other),
         }
