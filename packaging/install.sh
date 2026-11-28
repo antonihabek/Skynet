@@ -109,12 +109,26 @@ emit() {
 # install path branches — a re-run issues no credential, `--enable` adds a step — and a total
 # that lies on some paths is worse than none. The PC wizard parses these lines for progress, so
 # the shape `✓ [N] (+Nms)` is a contract, not decoration.
+#
+# Timed on a clock that only runs forward: the kernel's boot clock, from /proc/uptime, in hundredths
+# of a second. The wall clock (`date`) was set back between two steps on a CI runner, its time sync
+# at work, and the step came out `(+-12ms)`: not the shape above, so the wizard lost it (§35.1: a
+# duration is never the wall clock's). Without /proc/uptime this is not a host the script installs
+# on (`require_host`), and the wall clock is all there is.
+mono_ms() {
+  local up=""
+  { read -r up _ < /proc/uptime; } 2>/dev/null || true
+  case "$up" in
+    *[0-9].[0-9][0-9]) echo $((10#${up%.*} * 1000 + 10#${up#*.} * 10)) ;;
+    *) date +%s%3N ;;
+  esac
+}
 STEP=0
-LAST_MS="$(date +%s%3N)"
+LAST_MS="$(mono_ms)"
 ok() {
   STEP=$((STEP + 1))
   local now dt
-  now="$(date +%s%3N)"
+  now="$(mono_ms)"
   dt=$((now - LAST_MS)); LAST_MS=$now
   emit "  ${G}✓${Z} [$STEP] (+${dt}ms) $*"
 }
