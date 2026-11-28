@@ -315,12 +315,20 @@ jobs:
           if [ "${{ matrix.version }}" = pinned ]; then git -C "$RUNNER_TEMP/booster_sdk" checkout --quiet 87a9a26d06a94ddd50968e7576f1170f6fa5a80f; fi
           echo "BOOSTER_SDK=$RUNNER_TEMP/booster_sdk" >> "$GITHUB_ENV"
 
+      # The row's command and its latest assignments reach the shell as variables, not as text pasted into
+      # the script: pasted inside `eval "..."`, the quotes around a value of several words (every
+      # `DOCKER_BUILD_ARGS="--build-arg ..."`) closed the string, so make was given `DOCKER_BUILD_ARGS=--build-arg`
+      # and docker a bare `--build-arg`, and those maker-latest rows never built their image.
+      # `tools/check-release-stages.mjs` runs this step for every row, both versions, and compares what make is given.
       - name: ${{ matrix.run }}
+        env:
+          SUBSTRATE_RUN: ${{ matrix.run }}
+          SUBSTRATE_LATEST: ${{ matrix.latest }}
         run: |
           if [ "${{ matrix.version }}" = maker-latest ]; then
-            eval "${{ matrix.run }} ${{ matrix.latest }}"
+            eval "$SUBSTRATE_RUN $SUBSTRATE_LATEST"
           else
-            ${{ matrix.run }}
+            $SUBSTRATE_RUN
           fi
 
       # The committed Doosan URDFs are what `doosan/generate.py` writes from the vendor's own xacro in the

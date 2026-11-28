@@ -44,10 +44,14 @@
  *    `README.md`, `docs/status.md` and `drivers/models.json`. The test counterparts written here
  *    are described by what they are (a simulated controller written in this repository), and a
  *    driver is never called one.
+ * 8. A substrate row whose command does not reach make as it is written: the workflow's run step is
+ *    run under bash for every row at both versions, as GitHub pastes the matrix into it, and make must
+ *    be given the row's own words and one `NAME=value` per assignment its `latest` writes. Needs bash.
  *
  *   node tools/check-release-stages.mjs
  */
 
+import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -244,6 +248,116 @@ for (const [model, entry] of Object.entries(models)) {
   for (const path of python.packages) {
     if (!existsSync(join(ROOT, 'drivers', path, '__init__.py'))) {
       fail(`${model}: python.packages names drivers/${path}, and there is no drivers/${path}/__init__.py. The installer would copy nothing.`)
+    }
+  }
+}
+
+// ── 8: every substrate row reaches make as the words it was written as ──────────────────────────────
+// GitHub runs the step's script with each `${{ matrix.X }}` pasted in as text. Pasted inside `eval "..."`,
+// a row's `latest` closed the string at its first quoted value, so every maker-latest row with a
+// `DOCKER_BUILD_ARGS="--build-arg ..."` gave make `DOCKER_BUILD_ARGS=--build-arg` and never built its
+// image, night after night. Here the step is run the same way, for every row at both versions, with
+// `make` a function that prints what it was given, and that is held to the row: the command's own
+// words, then one `NAME=value` per assignment the row's `latest` writes.
+if (workflow !== null) checkSubstrateCommands(workflow)
+
+/** The matrix's `include:` rows. They use plain and `>-` folded scalars only; anything else is refused, not guessed at. */
+function matrixRows(lines) {
+  const start = lines.findIndex((line) => /^ {8}include:\s*$/.test(line))
+  const rows = []
+  for (let i = start + 1; start >= 0 && i < lines.length; i += 1) {
+    const line = lines[i]
+    if (line.trim() === '' || /^\s*#/.test(line)) continue
+    const item = /^ {10}- (\w+):\s*(.*)$/.exec(line)
+    const key = item ?? /^ {12}(\w+):\s*(.*)$/.exec(line)
+    if (!key) break
+    if (item) rows.push({})
+    let value = key[2]
+    if (value === '>-') {
+      const folded = []
+      while (i + 1 < lines.length && /^ {14}\S/.test(lines[i + 1])) folded.push(lines[(i += 1)].trim())
+      value = folded.join(' ')
+    } else if (/^['"|>]/.test(value)) {
+      fail(`${WORKFLOW}: a matrix row's \`${key[1]}\` is written as \`${value.slice(0, 20)}...\`; this check reads plain and \`>-\` scalars only, so it would be guessing. Write it as one of those.`)
+    }
+    rows[rows.length - 1][key[1]] = value
+  }
+  return rows
+}
+
+/** The `- name: ${{ matrix.run }}` step: its `env:` mapping and its `run: |` script, as written. */
+function runStep(lines) {
+  const start = lines.findIndex((line) => line === '      - name: ${{ matrix.run }}')
+  const env = {}
+  const script = []
+  let block = null
+  for (let i = start + 1; start >= 0 && i < lines.length; i += 1) {
+    const line = lines[i]
+    const field = /^ {8}(\w+):\s*(.*)$/.exec(line)
+    if (field) {
+      block = field[1]
+      continue
+    }
+    if (line.trim() !== '' && !line.startsWith(' '.repeat(10))) break
+    if (block === 'env' && line.trim() !== '') {
+      const pair = /^ {10}(\w+):\s*(.*)$/.exec(line)
+      if (pair) env[pair[1]] = pair[2]
+    }
+    if (block === 'run') script.push(line.slice(10))
+  }
+  return start < 0 ? null : { env, script: script.join('\n').trimEnd() }
+}
+
+/** The `NAME=value` assignments a row's `latest` writes, with the value where it is a literal. */
+function assignments(latest) {
+  const found = []
+  const word = /\s*([A-Za-z_]\w*)=("[^"]*"|[^\s"]*)/y
+  let match
+  while ((match = word.exec(latest)) !== null) {
+    const value = match[2].startsWith('"') ? match[2].slice(1, -1) : match[2]
+    found.push({ name: match[1], value: /[$`\\]/.test(value) ? null : value })
+    if (word.lastIndex === latest.length) return found
+  }
+  return latest.trim() === '' ? found : null
+}
+
+function checkSubstrateCommands(text) {
+  const lines = text.split('\n')
+  const rows = matrixRows(lines)
+  const listed = /^ {8}substrate: \[([^\]]*)\]/m.exec(text)?.[1].split(',').map((name) => name.trim()) ?? []
+  if (rows.length === 0 || rows.length !== listed.length) {
+    fail(`${WORKFLOW}: read ${rows.length} matrix rows and the matrix lists ${listed.length} substrates. This check cannot see the rows it is meant to run, so it ran none of them.`)
+    return
+  }
+  const step = runStep(lines)
+  if (step === null) {
+    fail(`${WORKFLOW}: no \`- name: \${{ matrix.run }}\` step, so nothing here can say what a row hands make.`)
+    return
+  }
+  for (const row of rows) {
+    const expected = assignments(row.latest ?? '')
+    if (expected === null) {
+      fail(`${WORKFLOW}: ${row.substrate}'s latest is \`${row.latest}\`, which is not a list of NAME=value assignments for make.`)
+      continue
+    }
+    for (const version of ['pinned', 'maker-latest']) {
+      const paste = (source) => source.replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (_, name) => (name === 'version' ? version : row[name] ?? ''))
+      const env = { PATH: process.env.PATH }
+      for (const [name, value] of Object.entries(step.env)) env[name] = paste(value)
+      const ran = spawnSync('bash', ['-e', '-c', `make() { printf '%s\\0' "$@"; }\n${paste(step.script)}`], { env, encoding: 'utf8' })
+      if (ran.error || ran.status !== 0) {
+        fail(`${WORKFLOW}: ${row.substrate} (${version}): the step did not run under bash (${ran.error?.message ?? ran.stderr.trim()}). Not run is not passed.`)
+        continue
+      }
+      const given = ran.stdout.split('\0').slice(0, -1)
+      const command = row.run.split(/\s+/).slice(1)
+      const wanted = version === 'pinned' ? [] : expected
+      const sameCommand = command.every((word, index) => given[index] === word)
+      const rest = given.slice(command.length)
+      const sameAssignments = rest.length === wanted.length && wanted.every(({ name, value }, index) => (value === null ? rest[index].startsWith(`${name}=`) : rest[index] === `${name}=${value}`))
+      if (!sameCommand || !sameAssignments) {
+        fail(`${WORKFLOW}: ${row.substrate} (${version}) gives make ${JSON.stringify(given)}; the row writes \`${row.run}\`${version === 'pinned' ? '' : ` with ${wanted.map(({ name, value }) => `${name}=${value ?? '...'}`).join(', ') || 'nothing'}`}. Its quotes are not reaching the shell as quotes.`)
+      }
     }
   }
 }
